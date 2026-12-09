@@ -55,6 +55,7 @@ from baby_plm.app import (
     Document,
     InvalidImageError,
     add_operation_images,
+    is_supported_image,
     move_operation_image,
     read_image_file,
     remove_operation_images,
@@ -161,7 +162,7 @@ class OperationImagesWidget(QWidget):
         self.list = ImageList(self)
         self.list.itemActivated.connect(self._open_item)
         self.list.itemSelectionChanged.connect(self._refresh_buttons)
-        self.list.mime_dropped.connect(self._add_from_mime)
+        self.list.mime_dropped.connect(self._add_from_drop)
         self.add_button = self._button(strings.IMAGE_ADD, strings.IMAGE_ADD_TOOLTIP)
         self.add_button.clicked.connect(self.add_from_files)
         self.paste_button = self._button(
@@ -253,10 +254,18 @@ class OperationImagesWidget(QWidget):
 
     # Adding
 
+    def _add_from_drop(self, mime: QMimeData) -> None:
+        if _may_hold_images(mime):
+            self._add_from_mime(mime)
+        else:
+            self._show_error(strings.dropped_nothing(mime.formats()))
+
     def _add_from_mime(self, mime: QMimeData) -> None:
         paths = _local_paths(mime)
         if paths:
             self._add_files(paths)
+        elif raw := _raw_image_bytes(mime):
+            self._add_images(raw[:1])
         elif mime.hasImage():
             image = QImage(mime.imageData())
             data = _png_bytes(image)
@@ -448,31 +457,66 @@ def _thumbnail_size() -> QSize:
     return QSize(THUMBNAIL_SIZE, THUMBNAIL_SIZE)
 
 
+_PATH_FORMATS = (
+    "text/uri-list",
+    "text/x-moz-url",
+    "application/x-kde-urilist",
+    "x-special/gnome-copied-files",
+    "text/plain;charset=utf-8",
+    "text/plain",
+    "UTF8_STRING",
+    "STRING",
+)
+
+
+def _path_from_line(line: str) -> Path | None:
+    line = line.strip().strip("\x00")
+    if not line or line.startswith("#") or line in ("copy", "cut"):
+        return None
+    url = QUrl(line)
+    if url.isLocalFile():
+        return Path(url.toLocalFile())
+    if line.startswith("/"):
+        return Path(line)
+    return None
+
+
 def _local_paths(mime: QMimeData) -> list[Path]:
     """Local files named by the mime data.
 
-    Some platforms (Wayland) hand over the file list as raw ``text/uri-list``
-    or plain text only, so ``urls()`` can be empty: parse those formats too.
+    Some platforms (Wayland) hand the file list over in other formats than
+    ``text/uri-list`` (or not as ``urls()`` at all): look through them.
     """
-    urls = [u for u in mime.urls() if u.isLocalFile()]
-    if not urls:
-        raw = ""
-        if mime.hasFormat("text/uri-list"):
-            raw = bytes(mime.data("text/uri-list").data()).decode("utf-8", "replace")
-        elif mime.hasText():
-            raw = mime.text()
-        urls = [
-            url
-            for line in raw.splitlines()
-            if line.strip() and not line.startswith("#")
-            for url in [QUrl(line.strip())]
-            if url.isLocalFile()
-        ]
-    return [Path(u.toLocalFile()) for u in urls]
+    paths = [Path(u.toLocalFile()) for u in mime.urls() if u.isLocalFile()]
+    if paths:
+        return paths
+    for fmt in _PATH_FORMATS:
+        if not mime.hasFormat(fmt):
+            continue
+        raw = bytes(mime.data(fmt).data())
+        text = (
+            raw.decode("utf-16", "replace")
+            if raw[:2] in (b"\xff\xfe", b"\xfe\xff")
+            else raw.decode("utf-8", "replace")
+        )
+        found = [p for line in text.splitlines() if (p := _path_from_line(line))]
+        if found:
+            return found
+    return []
+
+
+def _raw_image_bytes(mime: QMimeData) -> list[bytes]:
+    """Image files offered as raw bytes in an ``image/*`` format."""
+    return [
+        data
+        for fmt in mime.formats()
+        if fmt.startswith("image/")
+        if is_supported_image(data := bytes(mime.data(fmt).data()))
+    ]
 
 
 def _may_hold_images(mime: QMimeData) -> bool:
-    return mime.hasImage() or bool(_local_paths(mime))
+    return mime.hasImage() or bool(_local_paths(mime)) or bool(_raw_image_bytes(mime))
 
 
 def _may_be_dropped(mime: QMimeData) -> bool:

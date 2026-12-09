@@ -84,6 +84,15 @@ IMAGE_FILE_FILTER = (
 )
 IMAGE_ERROR_TITLE = "Impossible d'ajouter l'image"
 ERROR_CLIPBOARD_NO_IMAGE = "Le presse-papiers ne contient pas d'image."
+
+
+def dropped_nothing(formats: list[str]) -> str:
+    return (
+        "Le dépôt ne contient ni image ni fichier image lisible "
+        f"(formats reçus : {', '.join(formats) or 'aucun'})."
+    )
+
+
 IMAGE_VIEWER_HELP = "Molette : zoom, double-clic : ajuster à la fenêtre"
 
 # Operation types
