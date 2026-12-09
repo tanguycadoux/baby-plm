@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import override
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFocusEvent
+from PySide6.QtGui import QFocusEvent, QPalette
 from PySide6.QtWidgets import (
     QComboBox,
     QDockWidget,
@@ -25,7 +25,6 @@ from baby_plm.app import (
     set_operation_duration,
     set_operation_duration_mode,
     set_operation_label,
-    set_operation_resource,
     set_operations_type,
 )
 from baby_plm.domain import DurationMode, OperationId, OperationTypeId
@@ -33,6 +32,7 @@ from baby_plm.ui import strings
 from baby_plm.ui.formatting import DurationFormatError, format_duration, parse_duration
 from baby_plm.ui.node_editor import NodeScene
 
+HELP_FONT_SCALE = 0.9
 ERROR_STYLE = "QLineEdit { background-color: #ffd6d6; }"
 DURATION_MODES = (
     (DurationMode.MANUAL, strings.DURATION_MANUAL),
@@ -122,8 +122,6 @@ class OperationDetailsDock(QDockWidget):
         self.label_edit.editingFinished.connect(self._commit_label)
         self.type_combo = QComboBox()
         self.type_combo.activated.connect(self._commit_type)
-        self.resource_edit = QLineEdit()
-        self.resource_edit.editingFinished.connect(self._commit_resource)
         self.mode_combo = QComboBox()
         for mode, text in DURATION_MODES:
             self.mode_combo.addItem(text, mode)
@@ -132,15 +130,23 @@ class OperationDetailsDock(QDockWidget):
         self.duration_edit.setToolTip(strings.DURATION_HELP)
         self.duration_edit.textEdited.connect(self._check_duration)
         self.duration_edit.editingFinished.connect(self._commit_duration)
+        self.duration_help = QLabel(strings.DURATION_EXAMPLES)
+        self.duration_help.setWordWrap(True)
+        self.duration_help.setForegroundRole(QPalette.ColorRole.PlaceholderText)
+        help_font = self.duration_help.font()
+        if help_font.pointSizeF() > 0:
+            help_font.setPointSizeF(help_font.pointSizeF() * HELP_FONT_SCALE)
+        self.duration_help.setFont(help_font)
         self.description_edit = DescriptionEdit()
         self.description_edit.editing_finished.connect(self._commit_description)
         layout.addRow(strings.DETAILS_LABEL, self.label_edit)
         layout.addRow(strings.DETAILS_TYPE, self.type_combo)
-        layout.addRow(strings.DETAILS_RESOURCE, self.resource_edit)
         layout.addRow(strings.DETAILS_DURATION_MODE, self.mode_combo)
         layout.addRow(strings.DETAILS_DURATION, self.duration_edit)
+        layout.addRow("", self.duration_help)
         layout.addRow(strings.DETAILS_DESCRIPTION, self.description_edit)
         # The images of the operation (#12) will come below the description.
+        # The resource (workstation) is kept in the model but not shown for now.
         self._layout = layout
 
     # Synchronization
@@ -177,11 +183,6 @@ class OperationDetailsDock(QDockWidget):
         _update_line(
             self.label_edit, details.label, previous.label if previous else None
         )
-        _update_line(
-            self.resource_edit,
-            details.resource,
-            previous.resource if previous else None,
-        )
         edit = self.description_edit
         typing = (
             previous is not None
@@ -206,6 +207,7 @@ class OperationDetailsDock(QDockWidget):
         self, details: OperationDetails, previous: OperationDetails | None
     ) -> None:
         self._layout.setRowVisible(self.mode_combo, details.is_group)
+        self._layout.setRowVisible(self.duration_help, not details.is_duration_computed)
         self.mode_combo.setCurrentIndex(self.mode_combo.findData(details.duration_mode))
         edit = self.duration_edit
         if details.is_duration_computed:
@@ -236,13 +238,6 @@ class OperationDetailsDock(QDockWidget):
                 self._document.undo_stack, self._shown.id, self.label_edit.text()
             )
             self._show_committed(self.label_edit, self._shown.label)
-
-    def _commit_resource(self) -> None:
-        if self._document is not None and self._shown is not None:
-            set_operation_resource(
-                self._document.undo_stack, self._shown.id, self.resource_edit.text()
-            )
-            self._show_committed(self.resource_edit, self._shown.resource)
 
     def _commit_description(self) -> None:
         if self._document is not None and self._shown is not None:

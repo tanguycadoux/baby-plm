@@ -41,7 +41,6 @@ OPERATION_DETAILS_TITLE = "Détails de l'opération"
 NO_OPERATION_SELECTED = "Aucune opération sélectionnée"
 DETAILS_LABEL = "&Libellé :"
 DETAILS_TYPE = "&Type :"
-DETAILS_RESOURCE = "&Poste :"
 DETAILS_DURATION_MODE = "&Mode de durée :"
 DETAILS_DURATION = "&Durée :"
 DETAILS_DESCRIPTION = "D&escription :"
@@ -49,9 +48,14 @@ DURATION_MANUAL = "Saisie"
 DURATION_COMPUTED = "Calculée"
 DURATION_PLACEHOLDER = "Non renseignée"
 DURATION_CYCLE = "Incalculable (cycle)"
+WORK_TIME_CONVENTIONS = "1 j = 8 h, 1 sem = 5 j, 1 mois = 20 j (temps de travail)"
+DURATION_EXAMPLES = (
+    "Ex. : 45 (minutes), 1 h 30, 2,5 j, 1 sem 2 j, 1 mois\n" + WORK_TIME_CONVENTIONS
+)
 DURATION_HELP = (
-    "Exemples : « 1 h 30 », « 1h30 », « 90 min », « 1,5 h », « 1:30 », "
-    "« 45 » (minutes). Vide : pas de durée."
+    "Exemples : « 45 » (minutes), « 90 min », « 1 h 30 », « 1h30 », « 1,5 h », "
+    "« 1:30 », « 5 j », « 2,5 j », « 1 j 4 h », « 2 sem », « 1 sem 2 j », "
+    "« 1 mois ». Vide : pas de durée.\n" + WORK_TIME_CONVENTIONS + "."
 )
 DURATION_INVALID = "Durée invalide. " + DURATION_HELP
 DURATION_COMPUTED_HELP = "Durée calculée à partir du contenu du groupe."

@@ -15,7 +15,6 @@ from baby_plm.app import (
     group_operations,
     set_operation_duration,
     set_operation_duration_mode,
-    set_operation_resource,
 )
 from baby_plm.domain import (
     FABRICATION,
@@ -124,12 +123,31 @@ def test_fields_show_the_selected_operation(
     assert dock.operation_id == CUT.id
     assert not dock.placeholder.isVisible()
     assert dock.label_edit.text() == "Cut"
-    assert dock.resource_edit.text() == "Saw"
     assert dock.duration_edit.text() == "1 h 05 min"
     assert dock.description_edit.toPlainText() == "Saw the tubes"
     assert dock.type_combo.currentText() == "Fabrication (OP)"
     assert dock.type_combo.count() == 3
     assert not dock.mode_combo.isVisible()  # not a group
+    assert dock.duration_help.isVisible()
+
+
+def test_resource_is_not_shown(window: MainWindow, dock: OperationDetailsDock) -> None:
+    select(window, CUT.id)
+
+    texts = [w.text() for w in dock.findChildren(QLineEdit)]
+    assert "Saw" not in texts
+    assert not hasattr(dock, "resource_edit")
+
+
+def test_duration_help_gives_examples_and_conventions(
+    window: MainWindow, dock: OperationDetailsDock
+) -> None:
+    select(window, CUT.id)
+
+    help_text = dock.duration_help.text()
+    assert "1 sem 2 j" in help_text
+    assert "1 j = 8 h, 1 sem = 5 j, 1 mois = 20 j" in help_text
+    assert "1 mois = 20 j" in dock.duration_edit.toolTip()
 
 
 def test_empty_duration_shows_nothing(
@@ -148,7 +166,7 @@ def test_fields_follow_the_selection(
     select(window, WELD.id)
 
     assert dock.label_edit.text() == "Weld"
-    assert dock.resource_edit.text() == ""
+    assert dock.duration_edit.text() == "30 min"
 
 
 # Edits
@@ -187,7 +205,7 @@ def test_label_is_committed_when_the_field_loses_the_focus(
     dock.label_edit.setFocus()
     QTest.keyClicks(dock.label_edit, "ter")
 
-    dock.resource_edit.setFocus()
+    dock.duration_edit.setFocus()
 
     assert operation(document, CUT.id).label == "Cutter"
 
@@ -202,17 +220,6 @@ def test_blank_label_is_refused_and_restored(
     assert operation(document, CUT.id).label == "Cut"
     assert dock.label_edit.text() == "Cut"
     assert not document.is_modified
-
-
-def test_resource_is_committed(
-    window: MainWindow, dock: OperationDetailsDock, document: Document
-) -> None:
-    select(window, CUT.id)
-
-    type_text(dock.resource_edit, "Lathe")
-
-    assert operation(document, CUT.id).resource == "Lathe"
-    assert document.undo_stack.undo_text == "Modifier le poste"
 
 
 def test_description_is_committed_when_it_loses_the_focus(
@@ -241,6 +248,32 @@ def test_duration_is_parsed_and_shown_formatted(
     assert operation(document, PAINT.id).estimated_duration == timedelta(minutes=90)
     assert dock.duration_edit.text() == "1 h 30 min"
     assert document.undo_stack.undo_text == "Modifier la durée"
+
+
+@pytest.mark.parametrize(
+    ("text", "shown", "hours"),
+    [
+        ("5j", "1 sem", 40),
+        ("10 j", "2 sem", 80),
+        ("1 sem 2 j", "1 sem 2 j", 56),
+        ("2,5 j", "2 j 4 h", 20),
+        ("1 mois", "1 mois", 160),
+    ],
+)
+def test_duration_in_days_weeks_and_months(
+    window: MainWindow,
+    dock: OperationDetailsDock,
+    document: Document,
+    text: str,
+    shown: str,
+    hours: int,
+) -> None:
+    select(window, PAINT.id)
+
+    type_text(dock.duration_edit, text)
+
+    assert operation(document, PAINT.id).estimated_duration == timedelta(hours=hours)
+    assert dock.duration_edit.text() == shown
 
 
 def test_empty_duration_clears_it(
@@ -321,6 +354,7 @@ def test_computed_group_duration_is_read_only(
     assert dock.duration_edit.isReadOnly()
     assert dock.duration_edit.text() == "1 h 35 min"
     assert dock.type_combo.currentData() == FABRICATION.id
+    assert not dock.duration_help.isVisible()
 
 
 def test_computed_duration_follows_the_content(
@@ -357,13 +391,13 @@ def test_undo_and_redo_refresh_the_fields(
     window: MainWindow, dock: OperationDetailsDock, document: Document
 ) -> None:
     select(window, CUT.id)
-    type_text(dock.resource_edit, "Lathe")
+    type_text(dock.duration_edit, "2 j")
     window.node_view.setFocus()
 
     window.undo_action.trigger()
-    assert dock.resource_edit.text() == "Saw"
+    assert dock.duration_edit.text() == "1 h 05 min"
     window.redo_action.trigger()
-    assert dock.resource_edit.text() == "Lathe"
+    assert dock.duration_edit.text() == "2 j"
 
 
 def test_external_change_keeps_the_text_being_typed(
@@ -372,10 +406,10 @@ def test_external_change_keeps_the_text_being_typed(
     select(window, CUT.id)
     dock.label_edit.setFocus()
     QTest.keyClicks(dock.label_edit, "ter")
-    set_operation_resource(document.undo_stack, CUT.id, "Lathe")
+    set_operation_duration(document.undo_stack, CUT.id, timedelta(hours=8))
 
     assert dock.label_edit.text() == "Cutter"
-    assert dock.resource_edit.text() == "Lathe"
+    assert dock.duration_edit.text() == "1 j"
 
 
 def test_removing_the_operation_shows_the_placeholder(
