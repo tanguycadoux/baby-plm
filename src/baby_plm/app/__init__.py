@@ -17,7 +17,11 @@ from baby_plm.app.commands import (
 )
 from baby_plm.app.document import Document, with_project_extension
 from baby_plm.app.editing import (
+    AddToGroupRefusal,
+    AddToGroupRefusedError,
     GroupingError,
+    add_to_group,
+    add_to_group_refusal,
     can_group_operations,
     can_ungroup_operation,
     can_ungroup_operations,
@@ -63,6 +67,8 @@ __all__ = [
     "AddDependency",
     "AddOperation",
     "AddOperationType",
+    "AddToGroupRefusal",
+    "AddToGroupRefusedError",
     "Command",
     "Document",
     "GroupingError",
@@ -84,6 +90,8 @@ __all__ = [
     "UpdateOperation",
     "UpdateOperationType",
     "add_operation_type",
+    "add_to_group",
+    "add_to_group_refusal",
     "can_group_operations",
     "can_ungroup_operation",
     "can_ungroup_operations",

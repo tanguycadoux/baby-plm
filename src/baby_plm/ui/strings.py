@@ -1,6 +1,6 @@
 """User-facing texts, grouped here to be translated later."""
 
-from baby_plm.app import LinkRefusal
+from baby_plm.app import AddToGroupRefusal, LinkRefusal
 
 APP_NAME = "baby-plm"
 
@@ -136,3 +136,19 @@ LINK_REFUSALS = {
 def link_refusal(reason: LinkRefusal) -> str:
     """Why a dependency dragged in the node editor is refused."""
     return LINK_REFUSALS[reason]
+
+
+# Dropping operations into a group
+ADD_TO_GROUP_REFUSALS = {
+    AddToGroupRefusal.NOT_A_GROUP: "Cette opération n'est pas un groupe",
+    AddToGroupRefusal.ALREADY_INSIDE: "Ces opérations sont déjà dans ce groupe",
+    AddToGroupRefusal.NESTED: "Un groupe ne peut pas entrer dans son propre contenu",
+    AddToGroupRefusal.DEPENDENCY: (
+        "Une opération ne peut pas entrer dans un groupe auquel elle est reliée"
+    ),
+}
+
+
+def add_to_group_refusal(reason: AddToGroupRefusal) -> str:
+    """Why operations dragged in the node editor cannot enter a group."""
+    return ADD_TO_GROUP_REFUSALS[reason]

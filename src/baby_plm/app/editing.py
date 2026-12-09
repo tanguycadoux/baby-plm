@@ -1,6 +1,7 @@
 """Editing operations that may span several commands."""
 
 from collections.abc import Collection, Mapping, Sequence
+from enum import Enum
 
 from baby_plm.app.command import Command
 from baby_plm.app.commands import (
@@ -30,11 +31,33 @@ GROUP_TEXT = "Grouper les opérations"
 UNGROUP_TEXT = "Sortir du groupe"
 DISSOLVE_TEXT = "Dissoudre le groupe"
 COLLAPSE_TEXT = "Replier le groupe"
+ADD_TO_GROUP_TEXT = "Ajouter au groupe"
 NEW_GROUP_LABEL = "Nouveau groupe"
 
 
 class GroupingError(Exception):
     """The operations cannot be grouped or ungrouped as asked."""
+
+
+class AddToGroupRefusal(Enum):
+    """Why operations cannot be added to a group."""
+
+    NOT_A_GROUP = "not_a_group"
+    """The target operation has no children."""
+    ALREADY_INSIDE = "already_inside"
+    """Every operation is already in the group, at some depth."""
+    NESTED = "nested"
+    """A group cannot enter itself or its own content."""
+    DEPENDENCY = "dependency"
+    """An operation would become linked to one of its ancestors."""
+
+
+class AddToGroupRefusedError(GroupingError):
+    """The operations cannot be added to the group; ``reason`` says why."""
+
+    def __init__(self, reason: AddToGroupRefusal) -> None:
+        super().__init__(f"Adding to the group refused: {reason.value}")
+        self.reason = reason
 
 
 def create_operation(stack: UndoStack, label: str, position: Position) -> Operation:
@@ -138,6 +161,74 @@ def can_group_operations(
     except GroupingError:
         return False
     return True
+
+
+def add_to_group_refusal(
+    project: Project, operation_ids: Collection[OperationId], group_id: OperationId
+) -> AddToGroupRefusal | None:
+    """Return why ``add_to_group`` refuses these operations, None if it accepts them.
+
+    Only the outermost operations count, and those already in the group
+    (at any depth) are left as they are. Raises ``UnknownOperationError``
+    if an operation does not belong to the project.
+    """
+    for operation_id in (*operation_ids, group_id):
+        project.get_operation(operation_id)
+    if not project.is_group(group_id):
+        return AddToGroupRefusal.NOT_A_GROUP
+    added = _added_to_group(project, operation_ids, group_id)
+    if not added:
+        return AddToGroupRefusal.ALREADY_INSIDE
+    new_ancestors = {group_id, *project.ancestors_of(group_id)}
+    if not new_ancestors.isdisjoint(added):
+        return AddToGroupRefusal.NESTED
+    subtree = set(added)
+    for operation_id in added:
+        subtree.update(project.descendants_of(operation_id))
+    for dependency in project.dependencies:
+        ends = {dependency.upstream, dependency.downstream}
+        if not ends.isdisjoint(subtree) and not ends.isdisjoint(new_ancestors):
+            return AddToGroupRefusal.DEPENDENCY
+    return None
+
+
+def add_to_group(
+    stack: UndoStack,
+    operation_ids: Collection[OperationId],
+    group_id: OperationId,
+    moves: Mapping[OperationId, Position] | None = None,
+) -> None:
+    """Nest operations in a group, and move nodes, as one history entry.
+
+    Operations nested in another of the given ones are skipped: they move
+    with it; those already in the group (at any depth) stay where they
+    are. The others become children of the group, placed after its last
+    descendant in the insertion order, in their current order. ``moves``
+    gives new positions (typically where the operations were dropped).
+    Dependencies are kept as they are.
+
+    Raises ``AddToGroupRefusedError`` if ``add_to_group_refusal`` refuses
+    the operations: nothing is recorded then.
+    """
+    project = stack.project
+    reason = add_to_group_refusal(project, operation_ids, group_id)
+    if reason is not None:
+        raise AddToGroupRefusedError(reason)
+    added = set(_added_to_group(project, operation_ids, group_id))
+    with stack.macro(ADD_TO_GROUP_TEXT):
+        for operation_id, position in (moves or {}).items():
+            stack.push(MoveOperation(operation_id, position))
+        previous = (group_id, *project.descendants_of(group_id))[-1]
+        for operation_id in list(project.operations):  # keep their order
+            if operation_id not in added:
+                continue
+            stack.push(SetParent(operation_id, group_id))
+            stack.push(
+                ReorderOperation(
+                    operation_id, _index_after(project, operation_id, previous)
+                )
+            )
+            previous = operation_id
 
 
 def can_ungroup_operation(project: Project, operation_id: OperationId) -> bool:
@@ -304,6 +395,17 @@ def _child_links(
         if upstream is not None and downstream is not None and upstream != downstream:
             links.add((upstream, downstream))
     return links
+
+
+def _added_to_group(
+    project: Project, operation_ids: Collection[OperationId], group_id: OperationId
+) -> list[OperationId]:
+    """Outermost operations that are not already in the group."""
+    return [
+        operation_id
+        for operation_id in _outermost(project, operation_ids)
+        if group_id not in project.ancestors_of(operation_id)
+    ]
 
 
 def _outermost(
