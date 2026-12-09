@@ -4,6 +4,8 @@ from baby_plm.persistence.archive import (
     FILE_EXTENSION,
     LoadedProject,
     load_project,
+    project_from_bytes,
+    project_to_bytes,
     save_project,
 )
 from baby_plm.persistence.errors import (
@@ -33,7 +35,9 @@ __all__ = [
     "UnsupportedFormatVersionError",
     "load_project",
     "migrate",
+    "project_from_bytes",
     "project_from_dict",
+    "project_to_bytes",
     "project_to_dict",
     "save_project",
 ]

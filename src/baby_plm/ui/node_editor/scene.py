@@ -3,8 +3,8 @@
 from collections.abc import Callable
 from typing import override
 
-from PySide6.QtCore import QPointF, Qt, Signal
-from PySide6.QtGui import QKeyEvent, QKeySequence, QTransform
+from PySide6.QtCore import QByteArray, QMimeData, QPointF, Qt, Signal
+from PySide6.QtGui import QGuiApplication, QKeyEvent, QKeySequence, QTransform
 from PySide6.QtWidgets import (
     QGraphicsItem,
     QGraphicsScene,
@@ -23,11 +23,17 @@ from baby_plm.app import (
     can_group_operations,
     can_ungroup_operation,
     can_ungroup_operations,
+    copy_operations,
     create_operation,
+    cut_operations,
+    decode_clipboard,
+    duplicate_operations,
+    encode_clipboard,
     group_operations,
     link_operations,
     link_refusal,
     move_operations,
+    paste_operations,
     remove_elements,
     set_group_collapsed,
     set_operations_type,
@@ -41,6 +47,7 @@ from baby_plm.domain import (
     Position,
     Project,
 )
+from baby_plm.persistence import ProjectFileError
 from baby_plm.ui import strings
 from baby_plm.ui.node_editor import style
 from baby_plm.ui.node_editor.edge_item import DependencyEdge, LinkPreview
@@ -56,6 +63,13 @@ from baby_plm.ui.node_editor.operation_item import (
 SCENE_EXTENT = 20_000.0
 GROUP_SHORTCUT = QKeySequence("Ctrl+G")
 UNGROUP_SHORTCUT = QKeySequence("Ctrl+Shift+G")
+# Standard keys: a key sequence built from one needs a running application.
+CUT_SHORTCUT = QKeySequence.StandardKey.Cut
+COPY_SHORTCUT = QKeySequence.StandardKey.Copy
+PASTE_SHORTCUT = QKeySequence.StandardKey.Paste
+DUPLICATE_SHORTCUT = QKeySequence("Ctrl+D")
+CLIPBOARD_MIME_TYPE = "application/x-baby-plm-operations"
+"""Clipboard format of copied operations: the content of a project file."""
 
 EdgeKey = tuple[OperationId, OperationId]
 
@@ -718,6 +732,77 @@ class NodeScene(QGraphicsScene):
             )
         return type_menu
 
+    # Clipboard
+
+    def can_copy_selection(self) -> bool:
+        """Whether operations are selected (arrows alone are not copied)."""
+        return bool(self.selected_operation_ids())
+
+    def copy_selection(self) -> bool:
+        """Put the selected operations, with their content, on the clipboard.
+
+        Return whether something was copied.
+        """
+        if self._document is None:
+            return False
+        project = self._document.project
+        shown = {
+            operation_id: _position(project, operation_id, index)
+            for index, operation_id in enumerate(project.operations)
+        }
+        content = copy_operations(self._document, self.selected_operation_ids(), shown)
+        if content is None:
+            return False
+        mime = QMimeData()
+        mime.setData(CLIPBOARD_MIME_TYPE, QByteArray(encode_clipboard(content)))
+        QGuiApplication.clipboard().setMimeData(mime)
+        return True
+
+    def cut_selection(self) -> None:
+        """Copy the selected operations, then remove them (one history entry)."""
+        selection = self.selected_operation_ids()
+        if self._document is not None and self.copy_selection():
+            cut_operations(self._document.undo_stack, selection)
+
+    def can_paste(self) -> bool:
+        """Whether the clipboard holds operations."""
+        mime = QGuiApplication.clipboard().mimeData()
+        return mime is not None and mime.hasFormat(CLIPBOARD_MIME_TYPE)
+
+    def paste(self, at: QPointF | None = None) -> list[OperationId]:
+        """Paste the clipboard operations and select them.
+
+        The pasted nodes' top-left corner goes to ``at`` (typically the
+        mouse), or they are shifted from the copied ones if ``at`` is None.
+        They go in the selected group if exactly one group is selected,
+        else at top level. Return the ids of the top-level copies.
+        """
+        if self._document is None or not self.can_paste():
+            return []
+        mime = QGuiApplication.clipboard().mimeData()
+        try:
+            content = decode_clipboard(bytes(mime.data(CLIPBOARD_MIME_TYPE).data()))
+        except ProjectFileError:
+            return []
+        project = self._document.project
+        selection = self.selected_operation_ids()
+        parent = None
+        if len(selection) == 1 and project.is_group(selection[0]):
+            parent = selection[0]
+        target = None if at is None else Position(at.x(), at.y())
+        roots = paste_operations(self._document, content, parent, target)
+        self.select_operations(roots)
+        return roots
+
+    def duplicate_selection(self) -> list[OperationId]:
+        """Copy the selection next to itself, without the clipboard; select it."""
+        if self._document is None:
+            return []
+        roots = duplicate_operations(self._document, self.selected_operation_ids())
+        if roots:
+            self.select_operations(roots)
+        return roots
+
     # Creation and deletion
 
     def create_operation_at(self, center: QPointF) -> OperationId | None:
@@ -782,15 +867,20 @@ class NodeScene(QGraphicsScene):
         elif item is None:
             create = menu.addAction(strings.ACTION_NEW_OPERATION)
             create.triggered.connect(lambda: self.create_operation_at(position))
+            self._add_paste_action(menu, position)
         else:
             if not item.isSelected():
                 self.clearSelection()
                 item.setSelected(True)
-            self._add_item_actions(menu, item)
+            self._add_item_actions(menu, item, position)
         menu.exec(event.screenPos())
         event.accept()
 
-    def _add_item_actions(self, menu: QMenu, item: OperationItem) -> None:
+    def _add_item_actions(
+        self, menu: QMenu, item: OperationItem, position: QPointF
+    ) -> None:
+        self._add_clipboard_actions(menu, position)
+        menu.addSeparator()
         group = menu.addAction(strings.ACTION_GROUP)
         group.setShortcut(GROUP_SHORTCUT)
         group.setEnabled(self.can_group_selection())
@@ -814,6 +904,24 @@ class NodeScene(QGraphicsScene):
         menu.addSeparator()
         delete = menu.addAction(strings.ACTION_DELETE)
         delete.triggered.connect(self.delete_selection)
+
+    def _add_clipboard_actions(self, menu: QMenu, position: QPointF) -> None:
+        cut = menu.addAction(strings.ACTION_CUT)
+        cut.setShortcut(CUT_SHORTCUT)
+        cut.triggered.connect(self.cut_selection)
+        copy = menu.addAction(strings.ACTION_COPY)
+        copy.setShortcut(COPY_SHORTCUT)
+        copy.triggered.connect(self.copy_selection)
+        self._add_paste_action(menu, position)
+        duplicate = menu.addAction(strings.ACTION_DUPLICATE)
+        duplicate.setShortcut(DUPLICATE_SHORTCUT)
+        duplicate.triggered.connect(self.duplicate_selection)
+
+    def _add_paste_action(self, menu: QMenu, position: QPointF) -> None:
+        paste = menu.addAction(strings.ACTION_PASTE)
+        paste.setShortcut(PASTE_SHORTCUT)
+        paste.setEnabled(self.can_paste())
+        paste.triggered.connect(lambda: self.paste(position))
 
     def _item_at(self, position: QPointF) -> OperationItem | None:
         """Topmost operation item at ``position`` (a port stands for its item)."""

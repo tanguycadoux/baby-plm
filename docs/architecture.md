@@ -320,6 +320,36 @@ nodale (une seule entrée d'historique).
   (`app.remove_elements`). Une flèche qui représente plusieurs dépendances
   (vers un groupe replié) les supprime toutes.
 
+### Copier, couper, coller, dupliquer
+
+- **Copier** (Ctrl+C), **Couper** (Ctrl+X), **Coller** (Ctrl+V) et
+  **Dupliquer** (Ctrl+D) sont dans le menu Édition et le menu contextuel de
+  la vue nodale. Ils agissent sur les opérations sélectionnées (les flèches
+  seules ne se copient pas).
+- La logique est dans `app.clipboard`, sans Qt. `copy_operations` extrait
+  les opérations les plus extérieures de la sélection, avec tout leur
+  contenu (sous-groupes compris), dans un petit `Project` à part : leurs
+  positions, états repliés, types personnalisés utilisés, images, et les
+  seules dépendances entre éléments copiés.
+- Ce projet passe par le **presse-papiers du système**, au format
+  `application/x-baby-plm-operations` : c'est le contenu d'un fichier
+  `.bplm` (`persistence.project_to_bytes` / `project_from_bytes`). On peut
+  donc coller dans une autre fenêtre de l'application.
+- **Coller** (`paste_operations`) insère des copies avec de nouveaux
+  identifiants et les mêmes libellés, en une entrée d'historique, puis les
+  sélectionne. Le coin supérieur gauche des nœuds collés est placé à la
+  souris si elle est sur la vue nodale (ou là où le menu contextuel a été
+  ouvert) ; sinon les copies sont décalées de 30 px par rapport aux
+  originaux. Elles vont dans le groupe sélectionné s'il est seul
+  sélectionné, sinon au premier niveau. Un type personnalisé absent du
+  projet cible est remplacé par le type de même préfixe, ou ajouté au
+  projet.
+- **Dupliquer** (`duplicate_operations`) copie et colle en une action, sans
+  toucher au presse-papiers : chaque copie reste dans le groupe de son
+  original, décalée de 30 px.
+- **Couper** (`cut_operations`) copie puis supprime, en une seule entrée
+  d'historique (« Couper »).
+
 ### Codes automatiques
 
 > **En réflexion** : cette fonctionnalité est sortie du Jalon 1. La règle
