@@ -62,6 +62,16 @@ Chaque opération a un **type**, qui donne le préfixe de son code :
 Ces types de base existent dans tous les projets. L'utilisateur peut en créer
 d'autres (nom et préfixe), qui sont enregistrés dans le fichier du projet.
 
+Les types se gèrent dans le dialogue **Projet > Types d'opération…** : les
+types de base y sont listés sans être modifiables ; chaque ajout,
+modification ou suppression d'un type personnalisé est appliqué tout de suite
+et forme une entrée d'historique (annulable depuis la fenêtre principale). Le
+préfixe saisi est mis en majuscules ; un préfixe invalide ou déjà pris, un nom
+vide ou la suppression d'un type encore utilisé sont refusés par le domaine,
+et l'erreur est affichée dans le dialogue. Le type des opérations
+sélectionnées se change par le sous-menu **Type** du menu contextuel de la vue
+nodale (une seule entrée d'historique).
+
 ### Groupes
 
 - Une opération peut être le **groupe parent** d'autres opérations : un groupe
@@ -107,8 +117,8 @@ d'autres (nom et préfixe), qui sont enregistrés dans le fichier du projet.
   l'ordre des opérations, en gardant leur ordre. Les dépendances ne changent
   pas. Le groupe garde ses autres enfants ; s'il n'en a plus, il reste une
   opération ordinaire, avec ses propres données. Dans la vue nodale, les
-  opérations sorties sont posées à droite du cadre du groupe, empilées,
-  dans la même entrée d'historique.
+  opérations sorties gardent leur position à l'écran ; le cadre du groupe
+  se recalcule autour des enfants restants.
 - **Dissoudre** transfère les dépendances du groupe à ses enfants, sans
   créer de doublon : un prédécesseur du groupe précède chaque enfant sans
   prédécesseur dans le groupe, et chaque enfant sans successeur dans le
@@ -148,6 +158,11 @@ d'autres (nom et préfixe), qui sont enregistrés dans le fichier du projet.
     dans la vue nodale, le groupe replié qui la représente, sans le déplier.
 
 ### Codes automatiques
+
+> **En réflexion** : cette fonctionnalité est sortie du Jalon 1. La règle
+> ci-dessous est une première proposition ; elle doit être revue, notamment
+> pour lever l'ambiguïté des lettres de branche imbriquées (au-delà de `Z`,
+> `AA` peut se lire comme `A` puis `A`). Voir #39.
 
 Les codes sont **toujours calculés** à partir de la gamme : ils ne sont pas
 enregistrés et changent quand on la réorganise. Un code se compose du préfixe

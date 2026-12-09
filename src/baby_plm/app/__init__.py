@@ -34,6 +34,13 @@ from baby_plm.app.operation_tree import (
     operation_tree,
     ordered_children,
 )
+from baby_plm.app.operation_types import (
+    add_operation_type,
+    normalize_prefix,
+    remove_operation_type,
+    set_operations_type,
+    update_operation_type,
+)
 from baby_plm.app.undo_stack import Listener, UndoStack, UndoStackError
 
 __all__ = [
@@ -57,17 +64,22 @@ __all__ = [
     "UndoStackError",
     "UpdateOperation",
     "UpdateOperationType",
+    "add_operation_type",
     "can_group_operations",
     "can_ungroup_operation",
     "can_ungroup_operations",
     "create_operation",
     "group_operations",
     "move_operations",
+    "normalize_prefix",
     "operation_tree",
     "ordered_children",
+    "remove_operation_type",
     "remove_operations",
     "set_group_collapsed",
+    "set_operations_type",
     "ungroup_operation",
     "ungroup_operations",
+    "update_operation_type",
     "with_project_extension",
 ]

@@ -5,7 +5,7 @@ from datetime import timedelta
 import pytest
 from PySide6.QtCore import QEvent, QLineF, QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMenu
 from pytestqt.qtbot import QtBot
 
 from baby_plm.app import (
@@ -16,7 +16,7 @@ from baby_plm.app import (
     RemoveOperation,
     UpdateOperation,
 )
-from baby_plm.domain import Dependency, Operation, Position
+from baby_plm.domain import ASSEMBLY, Dependency, Operation, Position
 from baby_plm.ui.node_editor import NodeScene, NodeView
 from baby_plm.ui.node_editor.edge_item import border_point
 from baby_plm.ui.node_editor.scene import default_position
@@ -338,4 +338,41 @@ def test_delete_without_selection_does_nothing(
 ) -> None:
     scene.delete_selection()
 
+    assert not document.is_modified
+
+
+# Operation type
+
+
+def test_type_menu_lists_types_and_checks_the_common_one(scene: NodeScene) -> None:
+    scene.node(CUT.id).setSelected(True)
+    scene.node(WELD.id).setSelected(True)
+
+    context_menu = QMenu()
+    menu = scene.add_type_menu(context_menu)
+
+    actions = menu.actions()
+    assert [a.text() for a in actions] == [
+        "Fabrication (OP)",
+        "Assemblage (ASM)",
+        "Logistique (LOG)",
+    ]
+    assert [a.isChecked() for a in actions] == [True, False, False]
+
+
+def test_type_menu_sets_the_type_of_the_selection(
+    scene: NodeScene, document: Document
+) -> None:
+    scene.node(CUT.id).setSelected(True)
+    scene.node(WELD.id).setSelected(True)
+    context_menu = QMenu()
+    menu = scene.add_type_menu(context_menu)
+
+    menu.actions()[1].trigger()
+
+    operations = document.project.operations
+    assert operations[CUT.id].type_id == ASSEMBLY.id
+    assert operations[WELD.id].type_id == ASSEMBLY.id
+    assert document.undo_stack.undo_text == "Changer le type"
+    document.undo_stack.undo()
     assert not document.is_modified
