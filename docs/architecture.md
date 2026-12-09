@@ -77,6 +77,17 @@ d'autres (nom et préfixe), qui sont enregistrés dans le fichier du projet.
 - Grouper (Ctrl+G) crée un groupe autour des opérations sélectionnées, qui
   doivent avoir le même parent. Dégrouper (Ctrl+Maj+G) supprime le groupe et
   remonte ses enfants d'un niveau. Les deux sont annulables.
+- **Grouper** crée un groupe de type Assemblage, libellé « Nouveau groupe »,
+  qui prend la place des opérations groupées : il est placé dans leur parent,
+  au rang de la première d'entre elles dans l'ordre des opérations, et
+  positionné au coin supérieur gauche de leurs positions. Les dépendances ne
+  changent pas.
+- **Dégrouper** transfère les dépendances du groupe à ses enfants, sans
+  créer de doublon : un prédécesseur du groupe précède chaque enfant sans
+  prédécesseur dans le groupe, et chaque enfant sans successeur dans le
+  groupe précède les successeurs du groupe. Une dépendance entre les
+  descendants de deux enfants compte comme une dépendance entre ces enfants.
+  Le graphe déplié garde ainsi le même ordre de fabrication.
 
 ### Codes automatiques
 

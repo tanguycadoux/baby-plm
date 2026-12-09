@@ -15,16 +15,31 @@ from baby_plm.domain import (
 
 
 class AddOperation(Command):
-    """Add a new operation, optionally placed in the node view."""
+    """Add a new operation, optionally placed in the node view.
+
+    The operation is appended at top level unless ``index`` (place in the
+    insertion order) or ``parent`` (enclosing group) is given.
+    """
 
     text = "Ajouter l'opération"
 
-    def __init__(self, operation: Operation, position: Position | None = None) -> None:
+    def __init__(
+        self,
+        operation: Operation,
+        position: Position | None = None,
+        *,
+        index: int | None = None,
+        parent: OperationId | None = None,
+    ) -> None:
         self._operation = operation
         self._position = position
+        self._index = index
+        self._parent = parent
 
     def redo(self, project: Project) -> None:
-        project.add_operation(self._operation, self._position)
+        project.add_operation(
+            self._operation, self._position, self._index, self._parent
+        )
 
     def undo(self, project: Project) -> None:
         project.remove_operation(self._operation.id)
@@ -90,6 +105,25 @@ class MoveOperation(Command):
             return False
         self._new = other._new
         return True
+
+
+class SetParent(Command):
+    """Nest an operation in a group, or move it to top level (None)."""
+
+    text = "Changer le groupe de l'opération"
+
+    def __init__(
+        self, operation_id: OperationId, parent_id: OperationId | None
+    ) -> None:
+        self._operation_id = operation_id
+        self._new = parent_id
+        self._old: OperationId | None = None
+
+    def redo(self, project: Project) -> None:
+        self._old = project.set_parent(self._operation_id, self._new)
+
+    def undo(self, project: Project) -> None:
+        project.set_parent(self._operation_id, self._old)
 
 
 class AddDependency(Command):
