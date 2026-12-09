@@ -68,7 +68,14 @@ d'autres (nom et préfixe), qui sont enregistrés dans le fichier du projet.
   est une opération à part entière (type, libellé, image, description…) qui en
   contient d'autres. Les groupes s'imbriquent sans limite de profondeur.
 - **Durée d'un groupe** : saisie, ou calculée automatiquement à partir de ses
-  enfants (chemin le plus long de leurs dépendances).
+  enfants (chemin le plus long de leurs dépendances). Le calcul
+  (`scheduling.group_duration`) porte sur les enfants directs, chacun avec sa
+  durée effective (`scheduling.effective_duration`) : durée calculée pour un
+  sous-groupe en mode calculé, durée saisie sinon, zéro si elle est absente.
+  Les dépendances entre descendants sont **projetées** sur les enfants
+  (même règle que pour les codes) ; celles qui sortent du groupe sont
+  ignorées. Un cycle entre enfants, y compris un cycle qui n'apparaît
+  qu'après projection, lève `DependencyCycleError`.
 - Les **dépendances** peuvent relier des opérations de niveaux différents. Une
   dépendance vers ou depuis un groupe vaut pour tout son contenu. Une
   dépendance entre un groupe et l'un de ses descendants est interdite.
