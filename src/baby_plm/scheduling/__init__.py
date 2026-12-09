@@ -3,7 +3,6 @@
 from baby_plm.scheduling.duration import (
     effective_duration,
     group_duration,
-    projected_dependencies,
 )
 from baby_plm.scheduling.errors import DependencyCycleError, SchedulingError
 
@@ -12,5 +11,4 @@ __all__ = [
     "SchedulingError",
     "effective_duration",
     "group_duration",
-    "projected_dependencies",
 ]
