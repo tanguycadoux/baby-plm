@@ -33,8 +33,8 @@ ui ──► app ──► domain ◄── scheduling
   des changements.
 - `ui` ne modifie jamais le modèle directement : il passe par `app`.
 
-Ces règles pourront être vérifiées automatiquement (par exemple avec
-`import-linter`).
+Ces règles sont vérifiées automatiquement par
+`import-linter` (`uv run lint-imports`, configuration dans `pyproject.toml`).
 
 ## Modèle de domaine (ébauche)
 

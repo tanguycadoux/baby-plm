@@ -12,4 +12,4 @@
 - Respecter les règles de dépendance entre couches : `domain` sans Qt ni I/O,
   pas de logique métier dans `ui`.
 - Avant de pousser : `uv run ruff check`, `uv run ruff format --check`,
-  `uv run mypy`, `uv run pytest`.
+  `uv run mypy`, `uv run lint-imports`, `uv run pytest`.

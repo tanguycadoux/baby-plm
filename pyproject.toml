@@ -13,6 +13,7 @@ baby-plm = "baby_plm.__main__:main"
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.17",
     "mypy>=1.13",
     "pytest>=8.3",
     "pytest-qt>=4.4",
@@ -55,3 +56,65 @@ files = ["src", "tests"]
 testpaths = ["tests"]
 qt_api = "pyside6"
 addopts = "-ra"
+
+# Layer dependency rules, see docs/architecture.md.
+[tool.importlinter]
+root_package = "baby_plm"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "domain is pure (no other layer, no Qt)"
+type = "forbidden"
+source_modules = ["baby_plm.domain"]
+forbidden_modules = [
+    "baby_plm.scheduling",
+    "baby_plm.persistence",
+    "baby_plm.export",
+    "baby_plm.app",
+    "baby_plm.ui",
+    "PySide6",
+]
+
+[[tool.importlinter.contracts]]
+name = "scheduling only depends on domain"
+type = "forbidden"
+source_modules = ["baby_plm.scheduling"]
+forbidden_modules = [
+    "baby_plm.persistence",
+    "baby_plm.export",
+    "baby_plm.app",
+    "baby_plm.ui",
+    "PySide6",
+]
+
+[[tool.importlinter.contracts]]
+name = "persistence only depends on domain"
+type = "forbidden"
+source_modules = ["baby_plm.persistence"]
+forbidden_modules = [
+    "baby_plm.scheduling",
+    "baby_plm.export",
+    "baby_plm.app",
+    "baby_plm.ui",
+    "PySide6",
+]
+
+[[tool.importlinter.contracts]]
+name = "export does not depend on app, ui or Qt"
+type = "forbidden"
+source_modules = ["baby_plm.export"]
+forbidden_modules = [
+    "baby_plm.persistence",
+    "baby_plm.app",
+    "baby_plm.ui",
+    "PySide6",
+]
+
+[[tool.importlinter.contracts]]
+name = "app does not depend on ui or Qt"
+type = "forbidden"
+source_modules = ["baby_plm.app"]
+forbidden_modules = [
+    "baby_plm.ui",
+    "PySide6",
+]
