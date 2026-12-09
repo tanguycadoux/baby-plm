@@ -41,6 +41,7 @@ def state(project: Project) -> tuple[object, ...]:
         project.dependencies,
         dict(project.positions),
         {o: project.parent_of(o) for o in project.operations},
+        project.collapsed_groups,
     )
 
 
@@ -225,6 +226,46 @@ def test_nesting_a_subtree_under_a_linked_ancestor_is_rejected(
     assert project.parent_of(group) is None
 
 
+# Collapsed state
+
+
+def test_groups_are_expanded_by_default(project: Project) -> None:
+    group = add(project, "Group")
+    add(project, "Child", group)
+
+    assert not project.is_collapsed(group)
+    assert project.collapsed_groups == frozenset()
+
+
+def test_set_collapsed_returns_previous_state(project: Project) -> None:
+    group = add(project, "Group")
+
+    assert project.set_collapsed(group, True) is False
+    assert project.set_collapsed(group, True) is True
+    assert project.collapsed_groups == {group}
+    assert project.set_collapsed(group, False) is True
+    assert not project.is_collapsed(group)
+
+
+def test_collapsed_state_needs_a_known_operation(project: Project) -> None:
+    unknown = new_operation_id()
+
+    with pytest.raises(UnknownOperationError):
+        project.set_collapsed(unknown, True)
+    with pytest.raises(UnknownOperationError):
+        project.is_collapsed(unknown)
+
+
+def test_collapsed_state_survives_losing_children(project: Project) -> None:
+    group = add(project, "Group")
+    child = add(project, "Child", group)
+    project.set_collapsed(group, True)
+
+    project.set_parent(child, None)
+
+    assert project.is_collapsed(group)
+
+
 # Removal and exact restoration
 
 
@@ -242,6 +283,8 @@ def nested(project: Project) -> dict[str, OperationId]:
     ids["inner"] = add(project, "Inner", ids["group"])
     ids["leaf"] = add(project, "Leaf", ids["inner"], Position(3, 3))
     project.set_parent(ids["early"], ids["inner"])
+    project.set_collapsed(ids["group"], True)
+    project.set_collapsed(ids["inner"], True)
     for upstream, downstream in (
         ("before", "group"),
         ("before", "outside"),
@@ -264,6 +307,8 @@ def test_remove_group_removes_its_subtree(
         Dependency(nested["outside"], nested["before"]),
     )
     assert project.positions == {nested["before"]: Position(0, 0)}
+    assert project.collapsed_groups == frozenset()
+    assert removed.collapsed
     assert [n.operation.id for n in removed.descendants] == [
         nested["early"],
         nested["inner"],

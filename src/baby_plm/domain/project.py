@@ -41,6 +41,7 @@ class RemovedNode:
     """Position of the operation in the insertion order."""
     position: Position | None
     parent: OperationId | None
+    collapsed: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,19 +63,22 @@ class RemovedOperation:
     parent: OperationId | None
     descendants: tuple[RemovedNode, ...]
     """Removed descendants, in insertion order."""
+    collapsed: bool = False
 
     @property
     def nodes(self) -> tuple[RemovedNode, ...]:
         """The removed operation and its descendants, in insertion order."""
-        root = RemovedNode(self.operation, self.index, self.position, self.parent)
+        root = RemovedNode(
+            self.operation, self.index, self.position, self.parent, self.collapsed
+        )
         return tuple(sorted((root, *self.descendants), key=lambda n: n.index))
 
 
 class Project:
     """A routing: operations, their dependencies and their layout.
 
-    The project guarantees referential integrity: dependencies and
-    positions always refer to operations of the project, an operation
+    The project guarantees referential integrity: dependencies, positions
+    and collapsed states always refer to operations of the project, an operation
     never depends on itself and a dependency exists at most once.
     Operations nest into groups: an operation is never its own ancestor
     and no dependency links an operation to one of its ancestors.
@@ -88,6 +92,7 @@ class Project:
         self._operations: dict[OperationId, Operation] = {}
         self._dependencies: dict[Dependency, None] = {}  # ordered set
         self._positions: dict[OperationId, Position] = {}
+        self._collapsed: set[OperationId] = set()
         self._hierarchy = Hierarchy()
         self._operation_types: dict[OperationTypeId, OperationType] = {
             t.id: t for t in BUILT_IN_OPERATION_TYPES
@@ -138,7 +143,7 @@ class Project:
     def remove_operation(self, operation_id: OperationId) -> RemovedOperation:
         """Remove the operation and its descendants.
 
-        Their dependencies and positions are removed too.
+        Their dependencies, positions and collapsed states are removed too.
         """
         self._require_operation(operation_id)
         subtree = {operation_id, *self.descendants_of(operation_id)}
@@ -163,6 +168,7 @@ class Project:
             position=root.position,
             parent=root.parent,
             descendants=tuple(n for n in nodes if n is not root),
+            collapsed=root.collapsed,
         )
 
     def restore_operation(self, removed: RemovedOperation) -> None:
@@ -173,6 +179,8 @@ class Project:
             self.add_operation(node.operation, node.position, node.index)
         for node in removed.nodes:
             self._hierarchy.set_parent(node.operation.id, node.parent)
+            if node.collapsed:
+                self._collapsed.add(node.operation.id)
         for index, dependency in zip(
             removed.dependency_indices, removed.dependencies, strict=True
         ):
@@ -248,6 +256,29 @@ class Project:
         self._require_operation(operation_id)
         return self._positions.pop(operation_id, None)
 
+    @property
+    def collapsed_groups(self) -> frozenset[OperationId]:
+        """Operations shown collapsed in the node view.
+
+        Collapsing is presentation data, meaningful for groups only; it is
+        kept when a group loses its children, so that it comes back as is.
+        """
+        return frozenset(self._collapsed)
+
+    def is_collapsed(self, operation_id: OperationId) -> bool:
+        """Return whether the operation is shown collapsed."""
+        self._require_operation(operation_id)
+        return operation_id in self._collapsed
+
+    def set_collapsed(self, operation_id: OperationId, collapsed: bool) -> bool:
+        """Collapse or expand the operation and return its previous state."""
+        previous = self.is_collapsed(operation_id)
+        if collapsed:
+            self._collapsed.add(operation_id)
+        else:
+            self._collapsed.discard(operation_id)
+        return previous
+
     # Hierarchy (groups)
 
     def parent_of(self, operation_id: OperationId) -> OperationId | None:
@@ -316,12 +347,15 @@ class Project:
                 )
 
     def _detach(self, operation_id: OperationId, index: int) -> RemovedNode:
-        """Remove one operation with its position and parent link."""
+        """Remove one operation with its position, parent link and collapsed state."""
+        collapsed = operation_id in self._collapsed
+        self._collapsed.discard(operation_id)
         return RemovedNode(
             operation=self._operations.pop(operation_id),
             index=index,
             position=self._positions.pop(operation_id, None),
             parent=self._hierarchy.set_parent(operation_id, None),
+            collapsed=collapsed,
         )
 
     # Helpers

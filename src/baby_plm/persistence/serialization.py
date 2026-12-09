@@ -2,8 +2,10 @@
 
 This module is pure: no file access. Durations are stored as an integer
 number of seconds (``estimated_duration_seconds``), dates as ISO 8601
-strings and ids as UUID strings. Node positions live in a separate
-``layout`` section: they are presentation data, not business data.
+strings and ids as UUID strings. Only custom operation types are
+written: built-in ones exist in every project. Node positions and the
+collapsed state of groups live in a separate ``layout`` section: they are
+presentation data, not business data.
 """
 
 import math
@@ -15,9 +17,12 @@ from uuid import UUID
 from baby_plm.domain import (
     Dependency,
     DomainError,
+    DurationMode,
     ImageRef,
     Operation,
     OperationId,
+    OperationType,
+    OperationTypeId,
     Position,
     Project,
 )
@@ -37,10 +42,19 @@ def project_to_dict(project: Project) -> JsonObject:
         "project": {
             "name": project.name,
             "start_date": _date_to_json(project.start_date),
-            "operations": [_operation_to_dict(o) for o in project.operations.values()],
+            "operation_types": [
+                _operation_type_to_dict(t) for t in project.custom_operation_types
+            ],
+            "operations": [
+                _operation_to_dict(o, project.parent_of(o.id))
+                for o in project.operations.values()
+            ],
             "dependencies": [_dependency_to_dict(d) for d in project.dependencies],
         },
-        "layout": {"positions": _positions_to_dict(project)},
+        "layout": {
+            "positions": _positions_to_dict(project),
+            "collapsed": _collapsed_to_list(project),
+        },
     }
 
 
@@ -60,15 +74,26 @@ def _date_to_json(value: date | None) -> str | None:
     return None if value is None else value.isoformat()
 
 
-def _operation_to_dict(operation: Operation) -> JsonObject:
+def _operation_type_to_dict(operation_type: OperationType) -> JsonObject:
+    return {
+        "id": operation_type.id,
+        "name": operation_type.name,
+        "prefix": operation_type.prefix,
+    }
+
+
+def _operation_to_dict(operation: Operation, parent: OperationId | None) -> JsonObject:
     for ref in operation.images:
         if not is_valid_image_ref(ref):
             raise UnserializableProjectError(f"Invalid image reference: {ref!r}")
     return {
         "id": str(operation.id),
+        "type": operation.type_id,
+        "parent": None if parent is None else str(parent),
         "label": operation.label,
         "description": operation.description,
         "estimated_duration_seconds": _duration_to_json(operation.estimated_duration),
+        "duration_mode": operation.duration_mode.value,
         "resource": operation.resource,
         "images": list(operation.images),
     }
@@ -102,6 +127,12 @@ def _positions_to_dict(project: Project) -> JsonObject:
     }
 
 
+def _collapsed_to_list(project: Project) -> list[str]:
+    # Follow the operation order, as for positions.
+    collapsed = project.collapsed_groups
+    return [str(o) for o in project.operations if o in collapsed]
+
+
 def _position_to_dict(position: Position) -> JsonObject:
     if not (math.isfinite(position.x) and math.isfinite(position.y)):
         raise UnserializableProjectError(f"Invalid node position: {position}")
@@ -129,14 +160,35 @@ def _build_project(data: JsonObject) -> Project:
         _get_str(content, "name", "project"),
         _parse_date(_get_optional_str(content, "start_date", "project")),
     )
-    for item in _get_objects(content, "operations", "project"):
+    for item in _get_objects(content, "operation_types", "project"):
+        project.add_operation_type(_operation_type_from_dict(item))
+    operations = _get_objects(content, "operations", "project")
+    for item in operations:
         project.add_operation(_operation_from_dict(item))
+    # Parents are set once every operation exists: a group may come after
+    # its children in the insertion order.
+    for item in operations:
+        parent = _get_optional_str(item, "parent", "operation")
+        if parent is not None:
+            child = _parse_id(_get_str(item, "id", "operation"))
+            project.set_parent(child, _parse_id(parent))
     for item in _get_objects(content, "dependencies", "project"):
         project.add_dependency(_dependency_from_dict(item))
     layout = _get_object(data, "layout", "file")
     for key, value in _get_object(layout, "positions", "layout").items():
         project.move_operation(_parse_id(key), _position_from_json(value, key))
+    for value in _get_list(layout, "collapsed", "layout"):
+        project.set_collapsed(_parse_id_json(value, "collapsed group"), True)
     return project
+
+
+def _operation_type_from_dict(data: JsonObject) -> OperationType:
+    where = "operation type"
+    return OperationType(
+        id=OperationTypeId(_get_str(data, "id", where)),
+        name=_get_str(data, "name", where),
+        prefix=_get_str(data, "prefix", where),
+    )
 
 
 def _operation_from_dict(data: JsonObject) -> Operation:
@@ -149,6 +201,8 @@ def _operation_from_dict(data: JsonObject) -> Operation:
         estimated_duration=None if seconds is None else timedelta(seconds=seconds),
         resource=_get_str(data, "resource", where),
         images=tuple(_parse_image_refs(_get_list(data, "images", where))),
+        duration_mode=DurationMode(_get_str(data, "duration_mode", where)),
+        type_id=OperationTypeId(_get_str(data, "type", where)),
     )
 
 
@@ -171,6 +225,12 @@ def _parse_date(value: str | None) -> date | None:
 
 def _parse_id(value: str) -> OperationId:
     return OperationId(UUID(value))
+
+
+def _parse_id_json(value: object, where: str) -> OperationId:
+    if not isinstance(value, str):
+        raise InvalidProjectContentError(f"Id of {where} must be a string")
+    return _parse_id(value)
 
 
 def _parse_image_refs(values: Iterable[object]) -> Iterable[ImageRef]:
