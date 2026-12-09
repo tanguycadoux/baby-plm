@@ -13,6 +13,7 @@ from baby_plm.app import (
     MoveOperation,
     RemoveDependency,
     RemoveOperation,
+    SetParent,
     UpdateOperation,
 )
 from baby_plm.domain import (
@@ -20,6 +21,7 @@ from baby_plm.domain import (
     DomainError,
     DuplicateDependencyError,
     DuplicateOperationError,
+    HierarchyCycleError,
     Operation,
     Position,
     Project,
@@ -183,6 +185,8 @@ def test_failing_commands_leave_project_unchanged(project: Project) -> None:
     assert_rejected(
         project, RemoveDependency(Dependency(CUT.id, PAINT.id)), UnknownDependencyError
     )
+    assert_rejected(project, SetParent(CUT.id, CUT.id), HierarchyCycleError)
+    assert_rejected(project, SetParent(unknown, None), UnknownOperationError)
 
 
 # Merging
@@ -227,6 +231,7 @@ def test_other_commands_do_not_merge() -> None:
         (MoveOperation(CUT.id, Position(0, 0)), "Déplacer l'opération"),
         (AddDependency(Dependency(CUT.id, WELD.id)), "Relier les opérations"),
         (RemoveDependency(Dependency(CUT.id, WELD.id)), "Délier les opérations"),
+        (SetParent(CUT.id, None), "Changer le groupe de l'opération"),
     ],
 )
 def test_texts(command: Command, text: str) -> None:
@@ -251,3 +256,34 @@ def test_remove_nested_group_restores_the_subtree(project: Project) -> None:
     command.redo(project)
     assert list(project.operations) == [CUT.id, PAINT.id]
     assert project.dependencies == ()
+
+
+def test_add_operation_at_index_in_a_group(project: Project) -> None:
+    drill = Operation("Drill")
+    command = AddOperation(drill, Position(1, 2), index=1, parent=CUT.id)
+
+    assert_round_trip(project, command)
+    command.redo(project)
+    assert list(project.operations) == [CUT.id, drill.id, WELD.id, PAINT.id]
+    assert project.parent_of(drill.id) == CUT.id
+
+
+def test_set_parent(project: Project) -> None:
+    frame = Operation("Frame")
+    project.add_operation(frame)
+    command = SetParent(PAINT.id, frame.id)
+
+    assert_round_trip(project, command)
+    command.redo(project)
+    assert project.parent_of(PAINT.id) == frame.id
+
+
+def test_set_parent_to_top_level(project: Project) -> None:
+    frame = Operation("Frame")
+    project.add_operation(frame)
+    project.set_parent(PAINT.id, frame.id)
+    command = SetParent(PAINT.id, None)
+
+    assert_round_trip(project, command)
+    command.redo(project)
+    assert project.parent_of(PAINT.id) is None

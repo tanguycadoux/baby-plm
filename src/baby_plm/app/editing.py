@@ -2,12 +2,33 @@
 
 from collections.abc import Collection, Mapping
 
-from baby_plm.app.commands import AddOperation, MoveOperation, RemoveOperation
+from baby_plm.app.commands import (
+    AddDependency,
+    AddOperation,
+    MoveOperation,
+    RemoveDependency,
+    RemoveOperation,
+    SetParent,
+)
 from baby_plm.app.undo_stack import UndoStack
-from baby_plm.domain import Operation, OperationId, Position, Project
+from baby_plm.domain import (
+    ASSEMBLY,
+    Dependency,
+    Operation,
+    OperationId,
+    Position,
+    Project,
+)
 
 REMOVE_SEVERAL_TEXT = "Supprimer les opérations"
 MOVE_SEVERAL_TEXT = "Déplacer les opérations"
+GROUP_TEXT = "Grouper les opérations"
+UNGROUP_TEXT = "Dégrouper"
+NEW_GROUP_LABEL = "Nouveau groupe"
+
+
+class GroupingError(Exception):
+    """The operations cannot be grouped or ungrouped as asked."""
 
 
 def create_operation(stack: UndoStack, label: str, position: Position) -> Operation:
@@ -32,6 +53,109 @@ def move_operations(stack: UndoStack, moves: Mapping[OperationId, Position]) -> 
     """Move nodes as one history entry."""
     commands = [MoveOperation(operation_id, pos) for operation_id, pos in moves.items()]
     _push_as_one(stack, commands, MOVE_SEVERAL_TEXT)
+
+
+def group_operations(
+    stack: UndoStack, operation_ids: Collection[OperationId]
+) -> Operation:
+    """Wrap operations sharing the same parent into a new group, and return it.
+
+    The group (an assembly labelled "Nouveau groupe") takes the place of
+    the grouped operations: it is nested in their parent, inserted at the
+    place of the first of them in the insertion order and positioned at
+    the top-left corner of their positions. Dependencies are kept as they
+    are. One history entry.
+    """
+    project = stack.project
+    selected = set(operation_ids)
+    if not selected:
+        raise GroupingError("No operation to group")
+    parents = {project.parent_of(operation_id) for operation_id in selected}
+    if len(parents) != 1:
+        raise GroupingError("Grouped operations must have the same parent")
+    (parent,) = parents
+    order = list(project.operations)
+    index = min(order.index(operation_id) for operation_id in selected)
+    group = Operation(NEW_GROUP_LABEL, type_id=ASSEMBLY.id)
+    with stack.macro(GROUP_TEXT):
+        stack.push(
+            AddOperation(
+                group,
+                _top_left(project, selected),
+                index=index,
+                parent=parent,
+            )
+        )
+        for operation_id in order:  # keep the children in insertion order
+            if operation_id in selected:
+                stack.push(SetParent(operation_id, group.id))
+    return group
+
+
+def ungroup_operation(stack: UndoStack, group_id: OperationId) -> None:
+    """Remove a group and lift its children one level, as one history entry.
+
+    The group's dependencies are transferred to its children: a
+    predecessor of the group precedes each child without predecessor
+    inside the group, and each child without successor inside the group
+    precedes the group's successors. Dependencies between descendants of
+    two children count as dependencies between those children.
+    """
+    project = stack.project
+    if not project.is_group(group_id):
+        raise GroupingError("The operation is not a group")
+    parent = project.parent_of(group_id)
+    children = project.children_of(group_id)
+    internal = _child_links(project, group_id)
+    sources = [c for c in children if all(down != c for _, down in internal)]
+    sinks = [c for c in children if all(up != c for up, _ in internal)]
+    old = list(project.dependencies_of(group_id))
+    new: dict[Dependency, None] = {}  # ordered set
+    for dependency in old:
+        if dependency.downstream == group_id:
+            for child in sources:
+                new[Dependency(dependency.upstream, child)] = None
+        else:
+            for child in sinks:
+                new[Dependency(child, dependency.downstream)] = None
+    existing = set(project.dependencies)
+    with stack.macro(UNGROUP_TEXT):
+        for dependency in old:
+            stack.push(RemoveDependency(dependency))
+        for dependency in new:
+            if dependency not in existing:
+                stack.push(AddDependency(dependency))
+        for child in children:
+            stack.push(SetParent(child, parent))
+        stack.push(RemoveOperation(group_id))
+
+
+def _top_left(
+    project: Project, operation_ids: Collection[OperationId]
+) -> Position | None:
+    """Top-left corner of the operations' positions, None if none is placed."""
+    positions = [project.positions[o] for o in operation_ids if o in project.positions]
+    if not positions:
+        return None
+    return Position(min(p.x for p in positions), min(p.y for p in positions))
+
+
+def _child_links(
+    project: Project, group_id: OperationId
+) -> set[tuple[OperationId, OperationId]]:
+    """Dependencies inside the group, projected on its direct children."""
+    child_of: dict[OperationId, OperationId] = {}
+    for child in project.children_of(group_id):
+        child_of[child] = child
+        for descendant in project.descendants_of(child):
+            child_of[descendant] = child
+    links: set[tuple[OperationId, OperationId]] = set()
+    for dependency in project.dependencies:
+        upstream = child_of.get(dependency.upstream)
+        downstream = child_of.get(dependency.downstream)
+        if upstream is not None and downstream is not None and upstream != downstream:
+            links.add((upstream, downstream))
+    return links
 
 
 def _outermost(
