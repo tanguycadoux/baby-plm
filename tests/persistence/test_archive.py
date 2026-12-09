@@ -209,10 +209,40 @@ def test_unserializable_project_in_document_portal_keeps_existing_file(
     assert document.read_bytes() == original
 
 
+def test_save_in_mounted_document_portal_writes_in_place(
+    tmp_path: Path, project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    portal = tmp_path / "portal mount"
+    document = portal / "1a2b3c" / "frame.bplm"
+    document.parent.mkdir(parents=True)
+    escaped = str(portal).replace(" ", "\\040")
+    mount_info = tmp_path / "mountinfo"
+    mount_info.write_text(
+        "22 1 0:21 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n"
+        f"98 22 0:52 / {escaped} rw,nosuid shared:50 - fuse.portal portal rw\n"
+    )
+    monkeypatch.setattr("baby_plm.persistence.archive._MOUNT_INFO", mount_info)
+    replace_calls: list[object] = []
+    monkeypatch.setattr(
+        "baby_plm.persistence.archive.os.replace",
+        lambda *args: replace_calls.append(args),
+    )
+
+    save_project(document, project, IMAGES)
+
+    assert replace_calls == []
+    assert list(document.parent.iterdir()) == [document]
+    assert_same_project(load_project(document).project, project)
+
+
 def test_save_outside_document_portal_renames_a_temporary_file(
     path: Path, project: Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(path.parent / "runtime"))
+    monkeypatch.setattr(
+        "baby_plm.persistence.archive._MOUNT_INFO", path.parent / "no mountinfo"
+    )
     replace_calls: list[tuple[Path, Path]] = []
     monkeypatch.setattr(
         "baby_plm.persistence.archive.os.replace",
