@@ -5,8 +5,10 @@ A ``.bplm`` file is a zip archive holding ``project.json`` (see
 ``images/<image ref>``.
 """
 
+import io
 import json
 import os
+import re
 import zlib
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
@@ -104,7 +106,13 @@ def _write_member(archive: ZipFile, name: str, content: bytes) -> None:
 
 
 def _write_atomically(path: Path, write: Callable[[BinaryIO], None]) -> None:
-    """Write to a temporary file next to ``path``, then rename it."""
+    """Write to a temporary file next to ``path``, then rename it.
+
+    Inside the document portal, the rename is not reliable: write in place.
+    """
+    if _is_in_document_portal(path):
+        _write_in_place(path, write)
+        return
     temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
     try:
         with temporary.open("xb") as file:
@@ -116,6 +124,62 @@ def _write_atomically(path: Path, write: Callable[[BinaryIO], None]) -> None:
         with suppress(FileNotFoundError):
             temporary.unlink()
         raise
+
+
+def _is_in_document_portal(path: Path) -> bool:
+    """Tell whether ``path`` lies in an xdg document portal mount.
+
+    The portal (a ``fuse.portal`` mount, usually ``$XDG_RUNTIME_DIR/doc``)
+    only exposes the file chosen in the dialog: other files created next to
+    it stay hidden temporaries named ``.xdp-*`` on disk, and renaming one
+    onto the chosen file can leave it under that name.
+    """
+    absolute = path.absolute()
+    return any(absolute.is_relative_to(mount) for mount in _document_portal_mounts())
+
+
+def _document_portal_mounts() -> list[Path]:
+    mounts = _mounts_of_type(_MOUNT_INFO, "fuse.portal")
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
+    if runtime_dir:
+        mounts.append(Path(runtime_dir) / "doc")
+    return mounts
+
+
+_MOUNT_INFO = Path("/proc/self/mountinfo")
+
+
+def _mounts_of_type(mount_info: Path, file_system: str) -> list[Path]:
+    """Mount points of ``file_system`` listed in a ``mountinfo`` file."""
+    try:
+        lines = mount_info.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    mounts: list[Path] = []
+    for line in lines:
+        fields, separator, rest = line.partition(" - ")
+        mount_fields = fields.split(" ")
+        if not separator or len(mount_fields) < 5:
+            continue
+        if rest.split(" ", 1)[0] == file_system:
+            mounts.append(Path(_unescape_mount_point(mount_fields[4])))
+    return mounts
+
+
+def _unescape_mount_point(text: str) -> str:
+    """Decode the octal escapes (``\\040`` for a space) of ``mountinfo``."""
+    return re.sub(r"\\([0-7]{3})", lambda match: chr(int(match[1], 8)), text)
+
+
+def _write_in_place(path: Path, write: Callable[[BinaryIO], None]) -> None:
+    """Build the content in memory first, so that a failure while encoding
+    leaves an existing file untouched."""
+    buffer = io.BytesIO()
+    write(buffer)
+    with path.open("wb") as file:
+        file.write(buffer.getvalue())
+        file.flush()
+        os.fsync(file.fileno())
 
 
 # Loading
