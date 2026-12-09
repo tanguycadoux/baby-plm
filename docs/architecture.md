@@ -91,7 +91,8 @@ d'autres (nom et préfixe), qui sont enregistrés dans le fichier du projet.
 - La **détection des cycles** se fait sur le graphe déplié : une dépendance
   vers un groupe compte comme une dépendance vers chacun de ses descendants.
 - Grouper (Ctrl+G) crée un groupe autour des opérations sélectionnées, qui
-  doivent avoir le même parent. Dégrouper (Ctrl+Maj+G) supprime le groupe et
+  doivent avoir le même parent (celles qui sont contenues dans une autre
+  opération sélectionnée sont ignorées : elles suivent leur groupe). Dégrouper (Ctrl+Maj+G) supprime le groupe et
   remonte ses enfants d'un niveau. Les deux sont annulables.
 - **Grouper** crée un groupe de type Assemblage, libellé « Nouveau groupe »,
   qui prend la place des opérations groupées : il est placé dans leur parent,
@@ -104,6 +105,22 @@ d'autres (nom et préfixe), qui sont enregistrés dans le fichier du projet.
   groupe précède les successeurs du groupe. Une dépendance entre les
   descendants de deux enfants compte comme une dépendance entre ces enfants.
   Le graphe déplié garde ainsi le même ordre de fabrication.
+- **Affichage dans la vue nodale** :
+  - un groupe **déplié** est un cadre (barre de titre et bouton « − ») qui
+    entoure ses enfants. Sa taille est calculée à partir d'eux, elle n'est
+    pas enregistrée. Déplacer le cadre déplace tout son contenu, ainsi que
+    la position du groupe, en une seule entrée d'historique ;
+  - un groupe **replié** est un nœud empilé, avec le nombre d'opérations
+    qu'il contient à tous les niveaux et un bouton « + ». Le replier le
+    place à l'endroit du cadre ; le déplacer déplace aussi son contenu
+    caché, qui se retrouve à côté de lui quand on le déplie ;
+  - replier ou déplier (bouton ou double-clic sur le titre) est annulable
+    et marque le projet comme modifié : l'état est enregistré avec lui ;
+  - une flèche relie les éléments **visibles** qui représentent ses
+    extrémités : l'opération elle-même, ou le groupe replié le plus
+    extérieur qui la cache. Une flèche dont les deux extrémités sont
+    cachées dans le même groupe n'est pas tracée, et plusieurs
+    dépendances entre les mêmes éléments visibles n'en font qu'une.
 
 ### Codes automatiques
 

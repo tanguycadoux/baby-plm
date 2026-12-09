@@ -9,6 +9,7 @@ from baby_plm.app.commands import (
     RemoveDependency,
     RemoveOperation,
     RemoveOperationType,
+    SetCollapsed,
     SetParent,
     UpdateOperation,
     UpdateOperationType,
@@ -16,10 +17,13 @@ from baby_plm.app.commands import (
 from baby_plm.app.document import Document, with_project_extension
 from baby_plm.app.editing import (
     GroupingError,
+    can_group_operations,
+    can_ungroup_operation,
     create_operation,
     group_operations,
     move_operations,
     remove_operations,
+    set_group_collapsed,
     ungroup_operation,
 )
 from baby_plm.app.undo_stack import Listener, UndoStack, UndoStackError
@@ -37,15 +41,19 @@ __all__ = [
     "RemoveDependency",
     "RemoveOperation",
     "RemoveOperationType",
+    "SetCollapsed",
     "SetParent",
     "UndoStack",
     "UndoStackError",
     "UpdateOperation",
     "UpdateOperationType",
+    "can_group_operations",
+    "can_ungroup_operation",
     "create_operation",
     "group_operations",
     "move_operations",
     "remove_operations",
+    "set_group_collapsed",
     "ungroup_operation",
     "with_project_extension",
 ]

@@ -126,6 +126,25 @@ class SetParent(Command):
         project.set_parent(self._operation_id, self._old)
 
 
+class SetCollapsed(Command):
+    """Collapse a group into a single node, or expand it (presentation state)."""
+
+    def __init__(self, operation_id: OperationId, collapsed: bool) -> None:
+        self._operation_id = operation_id
+        self._new = collapsed
+        self._old = False
+
+    @property
+    def text(self) -> str:
+        return "Replier le groupe" if self._new else "Déplier le groupe"
+
+    def redo(self, project: Project) -> None:
+        self._old = project.set_collapsed(self._operation_id, self._new)
+
+    def undo(self, project: Project) -> None:
+        project.set_collapsed(self._operation_id, self._old)
+
+
 class AddDependency(Command):
     """Link two operations."""
 

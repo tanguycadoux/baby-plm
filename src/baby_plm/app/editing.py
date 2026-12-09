@@ -8,6 +8,7 @@ from baby_plm.app.commands import (
     MoveOperation,
     RemoveDependency,
     RemoveOperation,
+    SetCollapsed,
     SetParent,
 )
 from baby_plm.app.undo_stack import UndoStack
@@ -24,6 +25,7 @@ REMOVE_SEVERAL_TEXT = "Supprimer les opérations"
 MOVE_SEVERAL_TEXT = "Déplacer les opérations"
 GROUP_TEXT = "Grouper les opérations"
 UNGROUP_TEXT = "Dégrouper"
+COLLAPSE_TEXT = "Replier le groupe"
 NEW_GROUP_LABEL = "Nouveau groupe"
 
 
@@ -60,20 +62,16 @@ def group_operations(
 ) -> Operation:
     """Wrap operations sharing the same parent into a new group, and return it.
 
-    The group (an assembly labelled "Nouveau groupe") takes the place of
-    the grouped operations: it is nested in their parent, inserted at the
-    place of the first of them in the insertion order and positioned at
-    the top-left corner of their positions. Dependencies are kept as they
-    are. One history entry.
+    Operations nested in another of the given ones are skipped: they move
+    with it. The group (an assembly labelled "Nouveau groupe") takes the
+    place of the grouped operations: it is nested in their parent,
+    inserted at the place of the first of them in the insertion order and
+    positioned at the top-left corner of their positions. Dependencies are
+    kept as they are. One history entry.
     """
     project = stack.project
-    selected = set(operation_ids)
-    if not selected:
-        raise GroupingError("No operation to group")
-    parents = {project.parent_of(operation_id) for operation_id in selected}
-    if len(parents) != 1:
-        raise GroupingError("Grouped operations must have the same parent")
-    (parent,) = parents
+    selected = set(_outermost(project, operation_ids))
+    parent = _common_parent(project, selected)
     order = list(project.operations)
     index = min(order.index(operation_id) for operation_id in selected)
     group = Operation(NEW_GROUP_LABEL, type_id=ASSEMBLY.id)
@@ -90,6 +88,50 @@ def group_operations(
             if operation_id in selected:
                 stack.push(SetParent(operation_id, group.id))
     return group
+
+
+def can_group_operations(
+    project: Project, operation_ids: Collection[OperationId]
+) -> bool:
+    """Return whether ``group_operations`` accepts these operations."""
+    if not set(operation_ids) <= project.operations.keys():
+        return False
+    try:
+        _common_parent(project, _outermost(project, operation_ids))
+    except GroupingError:
+        return False
+    return True
+
+
+def can_ungroup_operation(project: Project, operation_id: OperationId) -> bool:
+    """Return whether ``ungroup_operation`` accepts this operation."""
+    return operation_id in project.operations and project.is_group(operation_id)
+
+
+def set_group_collapsed(
+    stack: UndoStack,
+    group_id: OperationId,
+    collapsed: bool,
+    position: Position | None = None,
+) -> None:
+    """Collapse a group into a single node, or expand it, as one history entry.
+
+    When collapsing, ``position`` (if given) is where the collapsed node is
+    placed: typically where the expanded group was shown. The children
+    keep their positions. Nothing is recorded if the group is already in
+    the requested state.
+    """
+    project = stack.project
+    if not project.is_group(group_id):
+        raise GroupingError("The operation is not a group")
+    if project.is_collapsed(group_id) == collapsed:
+        return
+    if not collapsed or position is None:
+        stack.push(SetCollapsed(group_id, collapsed))
+        return
+    with stack.macro(COLLAPSE_TEXT):
+        stack.push(SetCollapsed(group_id, collapsed))
+        stack.push(MoveOperation(group_id, position))
 
 
 def ungroup_operation(stack: UndoStack, group_id: OperationId) -> None:
@@ -128,6 +170,19 @@ def ungroup_operation(stack: UndoStack, group_id: OperationId) -> None:
         for child in children:
             stack.push(SetParent(child, parent))
         stack.push(RemoveOperation(group_id))
+
+
+def _common_parent(
+    project: Project, operation_ids: Collection[OperationId]
+) -> OperationId | None:
+    """Parent shared by the operations, or raise ``GroupingError``."""
+    if not operation_ids:
+        raise GroupingError("No operation to group")
+    parents = {project.parent_of(operation_id) for operation_id in operation_ids}
+    if len(parents) != 1:
+        raise GroupingError("Grouped operations must have the same parent")
+    (parent,) = parents
+    return parent
 
 
 def _top_left(

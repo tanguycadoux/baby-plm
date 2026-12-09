@@ -11,6 +11,7 @@ from baby_plm.app import Document
 from baby_plm.persistence import ProjectFileError
 from baby_plm.ui import strings
 from baby_plm.ui.node_editor import NodeScene, NodeView
+from baby_plm.ui.node_editor.scene import GROUP_SHORTCUT, UNGROUP_SHORTCUT
 from baby_plm.ui.prompts import Prompts, QtPrompts, SaveChoice
 
 DEFAULT_SIZE = (1280, 800)
@@ -121,6 +122,12 @@ class MainWindow(QMainWindow):
             strings.ACTION_DELETE, QKeySequence(QKeySequence.StandardKey.Delete)
         )
         self.delete_action.triggered.connect(self.node_scene.delete_selection)
+        self.group_action = self._view_action(strings.ACTION_GROUP, GROUP_SHORTCUT)
+        self.group_action.triggered.connect(self.node_scene.group_selection)
+        self.ungroup_action = self._view_action(
+            strings.ACTION_UNGROUP, UNGROUP_SHORTCUT
+        )
+        self.ungroup_action.triggered.connect(self.node_scene.ungroup_selection)
         self.node_scene.selectionChanged.connect(self._refresh_selection_actions)
         self._refresh_selection_actions()
 
@@ -165,6 +172,8 @@ class MainWindow(QMainWindow):
         edit_menu.addActions([self.undo_action, self.redo_action])
         edit_menu.addSeparator()
         edit_menu.addActions([self.new_operation_action, self.delete_action])
+        edit_menu.addSeparator()
+        edit_menu.addActions([self.group_action, self.ungroup_action])
         view_menu = self._menu(strings.MENU_VIEW)
         view_menu.addActions([self.zoom_in_action, self.zoom_out_action])
         view_menu.addSeparator()
@@ -180,8 +189,8 @@ class MainWindow(QMainWindow):
     def _set_document(self, document: Document) -> None:
         self._unsubscribe()
         self._document = document
+        self.node_scene.set_document(document)  # synced before the actions
         self._unsubscribe = document.subscribe(self._refresh)
-        self.node_scene.set_document(document)
         self._refresh()
 
     def _refresh(self) -> None:
@@ -196,9 +205,12 @@ class MainWindow(QMainWindow):
         self.redo_action.setText(
             strings.with_command(strings.ACTION_REDO, stack.redo_text)
         )
+        self._refresh_selection_actions()
 
     def _refresh_selection_actions(self) -> None:
         self.delete_action.setEnabled(bool(self.node_scene.selected_operation_ids()))
+        self.group_action.setEnabled(self.node_scene.can_group_selection())
+        self.ungroup_action.setEnabled(self.node_scene.can_ungroup_selection())
 
     def _create_operation_at_center(self) -> None:
         center = self.node_view.viewport().rect().center()

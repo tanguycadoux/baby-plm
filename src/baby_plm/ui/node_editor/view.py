@@ -23,6 +23,8 @@ class NodeView(QGraphicsView):
         super().__init__(scene, parent)
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
+        # Select a group frame only when it is entirely in the rubber band.
+        self.setRubberBandSelectionMode(Qt.ItemSelectionMode.ContainsItemShape)
         self.setTransformationAnchor(Anchor.AnchorUnderMouse)
         self.setResizeAnchor(Anchor.AnchorViewCenter)
         self._pan_origin: QPoint | None = None

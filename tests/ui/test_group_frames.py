@@ -1,0 +1,397 @@
+"""Tests for groups in the node editor: frames, collapsed nodes and their arrows."""
+
+from pathlib import Path
+
+import pytest
+from PySide6.QtCore import QEvent, QPointF, Qt
+from pytestqt.qtbot import QtBot
+
+from baby_plm.app import (
+    AddDependency,
+    AddOperation,
+    Document,
+    group_operations,
+    set_group_collapsed,
+)
+from baby_plm.domain import Dependency, Operation, OperationId, Position
+from baby_plm.ui.node_editor import NodeScene, NodeView, style
+from tests.ui.test_node_editor import send_mouse
+
+DRILL = Operation("Drill")
+CUT = Operation("Cut")
+WELD = Operation("Weld")
+PAINT = Operation("Paint")
+
+
+@pytest.fixture
+def document() -> Document:
+    """Drill -> [Cut -> Weld] -> Paint, the group being expanded."""
+    document = Document.new()
+    stack = document.undo_stack
+    stack.push(AddOperation(DRILL, Position(-300, 0)))
+    stack.push(AddOperation(CUT, Position(0, 0)))
+    stack.push(AddOperation(WELD, Position(300, 0)))
+    stack.push(AddOperation(PAINT, Position(600, 0)))
+    for upstream, downstream in ((DRILL, CUT), (CUT, WELD), (WELD, PAINT)):
+        stack.push(AddDependency(Dependency(upstream.id, downstream.id)))
+    group_operations(stack, [CUT.id, WELD.id])
+    stack.set_clean()
+    return document
+
+
+@pytest.fixture
+def group(document: Document) -> OperationId:
+    return document.project.parent_of(CUT.id) or pytest.fail("no group")
+
+
+@pytest.fixture
+def scene(qtbot: QtBot, document: Document) -> NodeScene:
+    scene = NodeScene()
+    scene.set_document(document)
+    return scene
+
+
+@pytest.fixture
+def view(qtbot: QtBot, scene: NodeScene) -> NodeView:
+    view = NodeView(scene)
+    qtbot.addWidget(view)
+    view.resize(1200, 600)
+    view.show()
+    return view
+
+
+def collapse(document: Document, group: OperationId) -> None:
+    set_group_collapsed(document.undo_stack, group, True)
+
+
+# Expanded groups
+
+
+def test_expanded_group_is_a_frame_around_its_children(
+    scene: NodeScene, group: OperationId
+) -> None:
+    frame = scene.frame(group)
+
+    assert scene.frame_count == 1
+    assert scene.node_count == 4
+    for child in (CUT, WELD):
+        assert scene.node(child.id).parentItem() is frame
+        assert frame.scene_rect().contains(scene.node(child.id).scene_rect())
+    assert not frame.scene_rect().intersects(scene.node(PAINT.id).scene_rect())
+    title = frame.scene_rect().top() + style.FRAME_TITLE_HEIGHT
+    assert scene.node(CUT.id).scene_rect().top() > title
+
+
+def test_frame_grows_with_its_children(scene: NodeScene, group: OperationId) -> None:
+    frame = scene.frame(group)
+
+    scene.node(WELD.id).setPos(300, 400)
+
+    assert frame.scene_rect().contains(scene.node(WELD.id).scene_rect())
+
+
+def test_moving_a_frame_moves_its_content_in_one_entry(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    group_position = document.project.positions[group]
+    scene.begin_moves()
+    scene.frame(group).setPos(10, 50)
+    scene.commit_moves()
+
+    positions = document.project.positions
+    assert positions[CUT.id] == Position(10, 50)
+    assert positions[WELD.id] == Position(310, 50)
+    assert positions[group] == Position(group_position.x + 10, group_position.y + 50)
+    assert positions[PAINT.id] == Position(600, 0)
+    assert document.undo_stack.undo_text == "Déplacer les opérations"
+    assert scene.frame(group).pos() == QPointF(0, 0)
+    assert scene.node(CUT.id).scenePos() == QPointF(10, 50)
+
+    document.undo_stack.undo()
+    assert scene.node(CUT.id).scenePos() == QPointF(0, 0)
+
+
+def test_dragging_a_frame_with_the_mouse(
+    view: NodeView, scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    view.reset_zoom()
+    frame = scene.frame(group)
+    title = frame.mapToScene(frame.title_rect().center())
+    start = view.mapFromScene(title)
+    end = start + (view.mapFromScene(QPointF(40, 30)) - view.mapFromScene(QPointF()))
+    viewport = view.viewport()
+
+    send_mouse(viewport, QEvent.Type.MouseButtonPress, start, Qt.MouseButton.LeftButton)
+    send_mouse(viewport, QEvent.Type.MouseMove, end, Qt.MouseButton.NoButton)
+    send_mouse(viewport, QEvent.Type.MouseButtonRelease, end, Qt.MouseButton.LeftButton)
+
+    assert document.project.positions[CUT.id] == Position(40, 30)
+    assert document.project.positions[WELD.id] == Position(340, 30)
+
+
+# Collapsing and expanding
+
+
+def test_collapsed_group_is_a_node_hiding_its_content(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    frame_corner = scene.frame(group).scene_rect().topLeft()
+
+    scene.toggle_collapsed(group)
+
+    assert document.project.is_collapsed(group)
+    assert document.is_modified
+    assert document.undo_stack.undo_text == "Replier le groupe"
+    assert scene.frame_count == 0
+    node = scene.node(group)
+    assert node.group_size == 2
+    assert node.scenePos() == frame_corner
+    assert not scene.is_shown(CUT.id)
+    assert not scene.is_shown(WELD.id)
+    assert scene.node_count == 3
+
+
+def test_expand_and_undo_restore_the_frame(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    scene.toggle_collapsed(group)
+    scene.toggle_collapsed(group)
+
+    assert not document.project.is_collapsed(group)
+    assert document.undo_stack.undo_text == "Déplier le groupe"
+    assert scene.node(CUT.id).parentItem() is scene.frame(group)
+
+    document.undo_stack.undo()
+    assert scene.node(group).group_size == 2
+    document.undo_stack.undo()
+    assert scene.frame(group) is not None
+    assert not document.is_modified
+
+
+def test_selection_follows_the_collapsed_group(
+    scene: NodeScene, group: OperationId
+) -> None:
+    scene.frame(group).setSelected(True)
+
+    scene.toggle_collapsed(group)
+
+    assert scene.selected_operation_ids() == [group]
+
+
+def test_toggle_on_an_operation_does_nothing(
+    scene: NodeScene, document: Document
+) -> None:
+    scene.toggle_collapsed(PAINT.id)
+
+    assert not document.is_modified
+
+
+def test_collapse_and_expand_buttons(
+    view: NodeView, scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    frame = scene.frame(group)
+    button = view.mapFromScene(frame.mapToScene(frame.toggle_rect().center()))
+
+    send_mouse(
+        view.viewport(), QEvent.Type.MouseButtonPress, button, Qt.MouseButton.LeftButton
+    )
+
+    assert document.project.is_collapsed(group)
+    node = scene.node(group)
+    button = view.mapFromScene(node.mapToScene(node.toggle_rect().center()))
+    send_mouse(
+        view.viewport(), QEvent.Type.MouseButtonPress, button, Qt.MouseButton.LeftButton
+    )
+
+    assert not document.project.is_collapsed(group)
+
+
+def test_double_click_on_the_title_toggles_the_group(
+    view: NodeView, scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    frame = scene.frame(group)
+    title = frame.title_rect()
+    point = view.mapFromScene(frame.mapToScene(title.left() + 20, title.center().y()))
+
+    send_mouse(
+        view.viewport(),
+        QEvent.Type.MouseButtonDblClick,
+        point,
+        Qt.MouseButton.LeftButton,
+    )
+
+    assert document.project.is_collapsed(group)
+    send_mouse(
+        view.viewport(),
+        QEvent.Type.MouseButtonDblClick,
+        view.mapFromScene(scene.node(group).mapToScene(20, 15)),
+        Qt.MouseButton.LeftButton,
+    )
+    assert not document.project.is_collapsed(group)
+
+
+def test_double_click_inside_a_frame_does_nothing(
+    view: NodeView, scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    frame = scene.frame(group)
+    inside = frame.scene_rect().bottomLeft() + QPointF(5, -5)
+
+    send_mouse(
+        view.viewport(),
+        QEvent.Type.MouseButtonDblClick,
+        view.mapFromScene(inside),
+        Qt.MouseButton.LeftButton,
+    )
+
+    assert not document.is_modified
+
+
+def test_moving_a_collapsed_group_moves_its_content(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    collapse(document, group)
+    start = scene.node(group).pos()
+
+    scene.begin_moves()
+    scene.node(group).setPos(start + QPointF(0, 100))
+    scene.commit_moves()
+
+    assert document.project.positions[CUT.id] == Position(0, 100)
+    assert document.project.positions[WELD.id] == Position(300, 100)
+    set_group_collapsed(document.undo_stack, group, False)
+    assert scene.node(CUT.id).scenePos() == QPointF(0, 100)
+
+
+def test_collapsed_state_is_saved_with_the_project(
+    qtbot: QtBot, document: Document, group: OperationId, tmp_path: Path
+) -> None:
+    collapse(document, group)
+    document.save_as(tmp_path / "groups.bplm")
+
+    scene = NodeScene()
+    scene.set_document(Document.open(tmp_path / "groups.bplm"))
+
+    assert scene.node(group).group_size == 2
+    assert not scene.is_shown(CUT.id)
+
+
+def test_nested_collapsed_groups_show_the_outermost(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    outer = group_operations(document.undo_stack, [group, PAINT.id])
+    collapse(document, group)
+
+    assert scene.node(group).parentItem() is scene.frame(outer.id)
+    assert scene.frame(outer.id).scene_rect().contains(scene.node(group).scene_rect())
+
+    collapse(document, outer.id)
+
+    assert not scene.is_shown(group)
+    assert scene.node(outer.id).group_size == 4
+    edge = scene.edge(Dependency(DRILL.id, CUT.id))
+    assert edge.target is scene.node(outer.id)
+
+
+# Arrows between levels
+
+
+def test_arrows_attach_to_the_collapsed_group(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    collapse(document, group)
+    node = scene.node(group)
+
+    assert scene.edge_count == 2
+    assert scene.edge(Dependency(DRILL.id, CUT.id)).target is node
+    assert scene.edge(Dependency(WELD.id, PAINT.id)).source is node
+    with pytest.raises(KeyError):
+        scene.edge(Dependency(CUT.id, WELD.id))
+
+
+def test_arrows_hidden_by_a_group_are_merged(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    document.undo_stack.push(AddDependency(Dependency(CUT.id, PAINT.id)))
+    assert scene.edge_count == 4
+
+    collapse(document, group)
+
+    edge = scene.edge(Dependency(CUT.id, PAINT.id))
+    assert edge is scene.edge(Dependency(WELD.id, PAINT.id))
+    assert set(edge.dependencies) == {
+        Dependency(WELD.id, PAINT.id),
+        Dependency(CUT.id, PAINT.id),
+    }
+
+
+def test_arrow_to_an_expanded_group_ends_on_its_frame(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    document.undo_stack.push(AddDependency(Dependency(group, PAINT.id)))
+
+    edge = scene.edge(Dependency(group, PAINT.id))
+    frame = scene.frame(group)
+    assert edge.source is frame
+    start = edge.path().elementAt(0)
+    assert start.x == pytest.approx(frame.scene_rect().right(), abs=0.5)
+
+
+def test_arrows_follow_a_moved_frame(scene: NodeScene, group: OperationId) -> None:
+    edge = scene.edge(Dependency(WELD.id, PAINT.id))
+    before = edge.path().boundingRect()
+
+    scene.frame(group).setPos(0, 200)
+
+    assert edge.path().boundingRect() != before
+
+
+# Grouping
+
+
+def select(scene: NodeScene, *operation_ids: OperationId) -> None:
+    scene.clearSelection()
+    for operation_id in operation_ids:
+        scene.item(operation_id).setSelected(True)
+
+
+def test_group_selection_selects_the_new_frame(
+    scene: NodeScene, document: Document
+) -> None:
+    select(scene, DRILL.id, PAINT.id)
+    assert scene.can_group_selection()
+
+    scene.group_selection()
+
+    group = document.project.parent_of(DRILL.id)
+    assert group is not None
+    assert scene.selected_operation_ids() == [group]
+    assert scene.node(DRILL.id).parentItem() is scene.frame(group)
+
+
+def test_operations_of_different_groups_cannot_be_grouped(
+    scene: NodeScene, document: Document
+) -> None:
+    select(scene, CUT.id, PAINT.id)
+    assert not scene.can_group_selection()
+
+    scene.group_selection()
+
+    assert not document.is_modified
+
+
+def test_ungroup_selection_selects_the_children(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    select(scene, CUT.id)
+    assert not scene.can_ungroup_selection()
+    select(scene, group)
+    assert scene.can_ungroup_selection()
+
+    scene.ungroup_selection()
+
+    assert scene.frame_count == 0
+    assert scene.node(CUT.id).parentItem() is None
+    assert scene.selected_operation_ids() == [CUT.id, WELD.id]
+
+    document.undo_stack.undo()
+    assert scene.node(CUT.id).parentItem() is scene.frame(group)

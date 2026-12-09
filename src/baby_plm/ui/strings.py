@@ -15,6 +15,10 @@ ACTION_UNDO = "&Annuler"
 ACTION_REDO = "&Rétablir"
 ACTION_NEW_OPERATION = "Nouvelle &opération"
 ACTION_DELETE = "&Supprimer"
+ACTION_GROUP = "&Grouper"
+ACTION_UNGROUP = "&Dégrouper"
+ACTION_COLLAPSE = "&Replier le groupe"
+ACTION_EXPAND = "Dé&plier le groupe"
 ACTION_ZOOM_IN = "Zoom &avant"
 ACTION_ZOOM_OUT = "Zoom a&rrière"
 ACTION_FIT_ALL = "&Tout afficher"
@@ -38,3 +42,8 @@ def window_title(document_name: str) -> str:
 def with_command(action: str, command_text: str) -> str:
     """Undo/redo label naming the command, e.g. « Annuler Déplacer… »."""
     return f"{action} {command_text}" if command_text else action
+
+
+def group_size(count: int) -> str:
+    """Number of operations in a collapsed group, e.g. « 3 op. »."""
+    return f"{count} op."

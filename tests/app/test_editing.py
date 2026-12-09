@@ -7,10 +7,13 @@ from baby_plm.app import (
     AddOperation,
     GroupingError,
     UndoStack,
+    can_group_operations,
+    can_ungroup_operation,
     create_operation,
     group_operations,
     move_operations,
     remove_operations,
+    set_group_collapsed,
     ungroup_operation,
 )
 from baby_plm.domain import (
@@ -282,3 +285,80 @@ def test_group_then_ungroup_restores_the_project(stack: UndoStack) -> None:
     ungroup_operation(stack, group.id)
 
     assert snapshot(stack.project) == before
+
+
+def test_group_skips_operations_nested_in_grouped_ones(stack: UndoStack) -> None:
+    inner = group_operations(stack, [CUT.id, WELD.id])
+
+    outer = group_operations(stack, [inner.id, CUT.id, PAINT.id])
+
+    project = stack.project
+    assert project.children_of(outer.id) == (inner.id, PAINT.id)
+    assert project.children_of(inner.id) == (CUT.id, WELD.id)
+
+
+def test_can_group_operations(stack: UndoStack) -> None:
+    project = stack.project
+    group = group_operations(stack, [CUT.id, WELD.id])
+
+    assert can_group_operations(project, [CUT.id, WELD.id])
+    assert can_group_operations(project, [group.id, CUT.id, PAINT.id])
+    assert not can_group_operations(project, [])
+    assert not can_group_operations(project, [CUT.id, PAINT.id])
+    assert not can_group_operations(project, [Operation("Unknown").id])
+
+
+def test_can_ungroup_operation(stack: UndoStack) -> None:
+    group = group_operations(stack, [CUT.id, WELD.id])
+
+    assert can_ungroup_operation(stack.project, group.id)
+    assert not can_ungroup_operation(stack.project, CUT.id)
+    assert not can_ungroup_operation(stack.project, Operation("Unknown").id)
+
+
+# Collapse
+
+
+def test_collapse_group_places_its_node(stack: UndoStack) -> None:
+    group = group_operations(stack, [CUT.id, WELD.id])
+    before = snapshot(stack.project)
+
+    set_group_collapsed(stack, group.id, True, Position(-20, -40))
+
+    project = stack.project
+    assert project.is_collapsed(group.id)
+    assert project.positions[group.id] == Position(-20, -40)
+    assert project.positions[CUT.id] == Position(0, 0)
+    assert stack.undo_text == "Replier le groupe"
+    stack.undo()
+    assert snapshot(project) == before
+
+
+def test_expand_group(stack: UndoStack) -> None:
+    group = group_operations(stack, [CUT.id, WELD.id])
+    set_group_collapsed(stack, group.id, True)
+    before = snapshot(stack.project)
+
+    set_group_collapsed(stack, group.id, False, Position(500, 500))
+
+    assert not stack.project.is_collapsed(group.id)
+    assert stack.project.positions[group.id] == Position(0, 0)
+    assert stack.undo_text == "Déplier le groupe"
+    stack.undo()
+    assert snapshot(stack.project) == before
+
+
+def test_collapse_in_current_state_records_nothing(stack: UndoStack) -> None:
+    group = group_operations(stack, [CUT.id, WELD.id])
+    stack.set_clean()
+
+    set_group_collapsed(stack, group.id, False)
+
+    assert stack.is_clean
+
+
+def test_collapse_rejects_an_operation_without_children(stack: UndoStack) -> None:
+    with pytest.raises(GroupingError):
+        set_group_collapsed(stack, CUT.id, True)
+
+    assert stack.is_clean

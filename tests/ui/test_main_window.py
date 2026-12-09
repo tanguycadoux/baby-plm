@@ -317,7 +317,46 @@ def test_editing_shortcuts_are_bound_to_the_node_editor(window: MainWindow) -> N
     for action, key in (
         (window.delete_action, QKeySequence(QKeySequence.StandardKey.Delete)),
         (window.new_operation_action, QKeySequence(Qt.Key.Key_Insert)),
+        (window.group_action, QKeySequence("Ctrl+G")),
+        (window.ungroup_action, QKeySequence("Ctrl+Shift+G")),
     ):
         assert action.shortcut() == key
         assert action.shortcutContext() == Qt.ShortcutContext.WidgetWithChildrenShortcut
         assert action in window.node_view.actions()
+
+
+def test_group_and_ungroup_actions_follow_the_selection(window: MainWindow) -> None:
+    scene = window.node_scene
+    first, second = modify(window), modify(window)
+    assert not window.group_action.isEnabled()
+    assert not window.ungroup_action.isEnabled()
+
+    scene.node(first.id).setSelected(True)
+    scene.node(second.id).setSelected(True)
+    assert window.group_action.isEnabled()
+    assert not window.ungroup_action.isEnabled()
+
+    window.group_action.trigger()
+    project = window.document.project
+    group = project.parent_of(first.id)
+    assert group is not None
+    assert project.children_of(group) == (first.id, second.id)
+    assert window.ungroup_action.isEnabled()
+
+    window.ungroup_action.trigger()
+    assert project.parent_of(first.id) is None
+    assert not window.ungroup_action.isEnabled()
+
+    window.undo_action.trigger()  # the children, still selected, are grouped again
+    assert scene.selected_operation_ids() == [first.id, second.id]
+    assert window.group_action.isEnabled()
+    assert not window.ungroup_action.isEnabled()
+
+
+def test_group_actions_are_in_the_edit_menu(window: MainWindow) -> None:
+    menu = window.menuBar().actions()[1].menu()
+    assert menu is not None
+    actions = menu.actions()  # type: ignore[attr-defined]
+
+    assert window.group_action in actions
+    assert window.ungroup_action in actions

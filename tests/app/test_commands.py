@@ -13,6 +13,7 @@ from baby_plm.app import (
     MoveOperation,
     RemoveDependency,
     RemoveOperation,
+    SetCollapsed,
     SetParent,
     UpdateOperation,
 )
@@ -152,6 +153,17 @@ def test_remove_dependency(project: Project) -> None:
     assert dependency not in project.dependencies
 
 
+def test_set_collapsed(project: Project) -> None:
+    command = SetCollapsed(CUT.id, True)
+
+    assert_round_trip(project, command)
+    command.redo(project)
+    assert project.is_collapsed(CUT.id)
+
+    expand = SetCollapsed(CUT.id, False)
+    assert_round_trip(project, expand)
+
+
 def test_macro_command_round_trip(project: Project) -> None:
     drill = Operation("Drill")
     command = MacroCommand(
@@ -187,6 +199,7 @@ def test_failing_commands_leave_project_unchanged(project: Project) -> None:
     )
     assert_rejected(project, SetParent(CUT.id, CUT.id), HierarchyCycleError)
     assert_rejected(project, SetParent(unknown, None), UnknownOperationError)
+    assert_rejected(project, SetCollapsed(unknown, True), UnknownOperationError)
 
 
 # Merging
@@ -232,6 +245,8 @@ def test_other_commands_do_not_merge() -> None:
         (AddDependency(Dependency(CUT.id, WELD.id)), "Relier les opérations"),
         (RemoveDependency(Dependency(CUT.id, WELD.id)), "Délier les opérations"),
         (SetParent(CUT.id, None), "Changer le groupe de l'opération"),
+        (SetCollapsed(CUT.id, True), "Replier le groupe"),
+        (SetCollapsed(CUT.id, False), "Déplier le groupe"),
     ],
 )
 def test_texts(command: Command, text: str) -> None:
