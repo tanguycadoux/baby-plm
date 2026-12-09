@@ -38,7 +38,6 @@ from baby_plm.ui.node_editor.operation_item import OperationItem
 SCENE_EXTENT = 20_000.0
 GROUP_SHORTCUT = QKeySequence("Ctrl+G")
 UNGROUP_SHORTCUT = QKeySequence("Ctrl+Shift+G")
-OUT_OF_FRAME_GAP = 40.0
 
 EdgeKey = tuple[OperationId, OperationId]
 
@@ -340,35 +339,12 @@ class NodeScene(QGraphicsScene):
     def ungroup_selection(self) -> None:
         """Take the selected operations out of their group, one level up.
 
-        They are moved next to the group's frame, so that they do not seem
-        to still be in it; they stay selected.
+        They keep their place on screen and stay selected; the group's
+        frame shrinks around its remaining children.
         """
         if self._document is None or not self.can_ungroup_selection():
             return
-        selection = self.selected_operation_ids()
-        moves = self._out_of_frame_moves(selection)
-        ungroup_operations(self._document.undo_stack, selection, moves)
-
-    def _out_of_frame_moves(
-        self, selection: list[OperationId]
-    ) -> dict[OperationId, Position]:
-        """New positions stacking the selected items right of their group's frame."""
-        assert self._document is not None
-        project = self._document.project
-        chosen = set(selection)
-        outermost = [o for o in selection if chosen.isdisjoint(project.ancestors_of(o))]
-        group = project.parent_of(outermost[0])
-        assert group is not None
-        bounds = self._items[group].scene_rect()
-        target = QPointF(bounds.right() + OUT_OF_FRAME_GAP, bounds.top())
-        moves: dict[OperationId, Position] = {}
-        for operation_id in outermost:
-            rect = self._items[operation_id].scene_rect()
-            delta = target - rect.topLeft()
-            for moved in (operation_id, *project.descendants_of(operation_id)):
-                moves[moved] = _shifted(self._position_of(moved), delta)
-            target += QPointF(0, rect.height() + OUT_OF_FRAME_GAP / 2)
-        return moves
+        ungroup_operations(self._document.undo_stack, self.selected_operation_ids())
 
     def can_dissolve_group(self, group_id: OperationId) -> bool:
         return self._document is not None and can_ungroup_operation(

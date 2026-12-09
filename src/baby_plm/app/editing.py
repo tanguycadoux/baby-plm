@@ -139,17 +139,15 @@ def set_group_collapsed(
 def ungroup_operations(
     stack: UndoStack,
     operation_ids: Collection[OperationId],
-    moves: Mapping[OperationId, Position] | None = None,
 ) -> None:
     """Take operations out of their group, one level up, as one history entry.
 
     The operations must share the same group; operations nested in another
     of the given ones are skipped: they move with it. Each one is nested
     in the group's parent and placed right after the group in the
-    insertion order, in their current order. ``moves`` (new positions,
-    typically to show them out of the group's frame) are applied in the
-    same history entry. Dependencies are kept as they are. A group left
-    without children is kept, as a plain operation.
+    insertion order, in their current order. Their positions and
+    dependencies are kept as they are. A group left without children is
+    kept, as a plain operation.
     """
     project = stack.project
     selected = set(_outermost(project, operation_ids))
@@ -169,8 +167,6 @@ def ungroup_operations(
                 )
             )
             previous = operation_id
-        for operation_id, position in (moves or {}).items():
-            stack.push(MoveOperation(operation_id, position))
 
 
 def can_ungroup_operations(

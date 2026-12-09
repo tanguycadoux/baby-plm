@@ -107,8 +107,8 @@ d'autres (nom et préfixe), qui sont enregistrés dans le fichier du projet.
   l'ordre des opérations, en gardant leur ordre. Les dépendances ne changent
   pas. Le groupe garde ses autres enfants ; s'il n'en a plus, il reste une
   opération ordinaire, avec ses propres données. Dans la vue nodale, les
-  opérations sorties sont posées à droite du cadre du groupe, empilées,
-  dans la même entrée d'historique.
+  opérations sorties gardent leur position à l'écran ; le cadre du groupe
+  se recalcule autour des enfants restants.
 - **Dissoudre** transfère les dépendances du groupe à ses enfants, sans
   créer de doublon : un prédécesseur du groupe précède chaque enfant sans
   prédécesseur dans le groupe, et chaque enfant sans successeur dans le
