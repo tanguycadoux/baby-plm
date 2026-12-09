@@ -88,6 +88,7 @@ Vérifications (à lancer avant chaque push) :
 uv run ruff check
 uv run ruff format --check
 uv run mypy
+uv run lint-imports  # règles de dépendance entre couches
 uv run pytest
 ```
 

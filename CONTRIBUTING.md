@@ -74,7 +74,7 @@ Un changement incompatible (le format de fichier, par exemple) se signale par
 - Toute logique du domaine et de la persistance est couverte par des tests
   unitaires (`pytest`).
 - L'interface est testée avec `pytest-qt` sur ses comportements clés.
-- Avant de pousser : `ruff check`, `ruff format --check`, `mypy` et `pytest`
+- Avant de pousser : `ruff check`, `ruff format --check`, `mypy`, `lint-imports` et `pytest`
   doivent passer. La CI le vérifie sur chaque PR.
 
 ## Travail avec Claude
