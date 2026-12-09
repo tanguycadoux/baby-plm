@@ -36,6 +36,26 @@ SAVE_ERROR_TITLE = "Impossible d'enregistrer le projet"
 OPERATION_TREE_TITLE = "Opérations"
 OPERATION_TREE_HEADERS = ("Type", "Libellé")
 
+# Operation details
+OPERATION_DETAILS_TITLE = "Détails de l'opération"
+NO_OPERATION_SELECTED = "Aucune opération sélectionnée"
+DETAILS_LABEL = "&Libellé :"
+DETAILS_TYPE = "&Type :"
+DETAILS_RESOURCE = "&Poste :"
+DETAILS_DURATION_MODE = "&Mode de durée :"
+DETAILS_DURATION = "&Durée :"
+DETAILS_DESCRIPTION = "D&escription :"
+DURATION_MANUAL = "Saisie"
+DURATION_COMPUTED = "Calculée"
+DURATION_PLACEHOLDER = "Non renseignée"
+DURATION_CYCLE = "Incalculable (cycle)"
+DURATION_HELP = (
+    "Exemples : « 1 h 30 », « 1h30 », « 90 min », « 1,5 h », « 1:30 », "
+    "« 45 » (minutes). Vide : pas de durée."
+)
+DURATION_INVALID = "Durée invalide. " + DURATION_HELP
+DURATION_COMPUTED_HELP = "Durée calculée à partir du contenu du groupe."
+
 # Operation types
 MENU_PROJECT = "&Projet"
 ACTION_OPERATION_TYPES = "&Types d'opération…"
@@ -91,3 +111,8 @@ def type_in_use(name: str, count: int) -> str:
 def type_entry(name: str, prefix: str) -> str:
     """Operation type in a menu, e.g. « Fabrication (OP) »."""
     return f"{name} ({prefix})"
+
+
+def operations_selected(count: int) -> str:
+    """Placeholder of the details panel when several operations are selected."""
+    return f"{count} opérations sélectionnées"
