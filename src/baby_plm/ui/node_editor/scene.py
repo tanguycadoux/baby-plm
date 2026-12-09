@@ -10,12 +10,16 @@ from PySide6.QtWidgets import (
     QGraphicsScene,
     QGraphicsSceneContextMenuEvent,
     QGraphicsSceneMouseEvent,
+    QGraphicsSimpleTextItem,
     QMenu,
     QWidget,
 )
 
 from baby_plm.app import (
+    AddToGroupRefusal,
     Document,
+    add_to_group,
+    add_to_group_refusal,
     can_group_operations,
     can_ungroup_operation,
     can_ungroup_operations,
@@ -87,6 +91,10 @@ class NodeScene(QGraphicsScene):
 
     Double-clicking an operation's item emits ``operation_activated``
     with the operation's id, to open its details.
+
+    Dragging selected items over a group (expanded frame or collapsed
+    node) outlines it, green if they can enter it, red otherwise with the
+    reason next to the mouse; releasing them there adds them to the group.
     """
 
     operation_activated = Signal(object)  # OperationId
@@ -104,6 +112,10 @@ class NodeScene(QGraphicsScene):
         self._press_positions: dict[OperationId, QPointF] = {}
         self._link: LinkPreview | None = None
         self._link_target: OperationItem | None = None
+        self._grabbed: OperationItem | None = None
+        self._drop_target: OperationItem | None = None
+        self._drop_group: OperationId | None = None
+        self._drop_label: QGraphicsSimpleTextItem | None = None
 
     def set_document(self, document: Document) -> None:
         """Show ``document`` and follow its changes."""
@@ -295,6 +307,8 @@ class NodeScene(QGraphicsScene):
 
     def _clear(self) -> None:
         self.cancel_link()
+        self._grabbed = None
+        self._set_drop_target(None, None, QPointF())
         self._items.clear()  # first: clearing the scene signals a selection change
         self._edges.clear()
         self._edge_keys.clear()
@@ -322,6 +336,9 @@ class NodeScene(QGraphicsScene):
                 return
         super().mousePressEvent(event)
         self.begin_moves()
+        grabber = self.mouseGrabberItem()
+        if isinstance(grabber, OperationItem) and grabber.isSelected():
+            self._grabbed = grabber
 
     @override
     def mouseMoveEvent(self, event: QGraphicsSceneMouseEvent) -> None:
@@ -330,6 +347,8 @@ class NodeScene(QGraphicsScene):
             event.accept()
             return
         super().mouseMoveEvent(event)
+        if self._grabbed is not None:
+            self.drag_moves(event.scenePos())
 
     @override
     def mouseReleaseEvent(self, event: QGraphicsSceneMouseEvent) -> None:
@@ -340,18 +359,58 @@ class NodeScene(QGraphicsScene):
             return
         super().mouseReleaseEvent(event)
         self.commit_moves()
+        self._grabbed = None
 
     def begin_moves(self) -> None:
         """Remember item positions, to detect which items the user moves."""
         self._press_positions = {i: n.scenePos() for i, n in self._items.items()}
 
+    @property
+    def drop_group(self) -> OperationId | None:
+        """Group the dragged selection would enter if released now."""
+        return self._drop_group
+
+    def drag_moves(self, position: QPointF) -> None:
+        """Outline the group under ``position`` that the dragged selection would enter.
+
+        The target is the topmost group (expanded frame or collapsed node)
+        under the mouse that is not dragged itself, green if the selection
+        can enter it and red otherwise, with the reason next to the mouse.
+        The group already holding the item under the mouse is no target:
+        dropping there is a plain move, so items never leave their group
+        by dragging (frames grow with their content).
+        """
+        if self._document is None or self._grabbed is None:
+            return
+        project = self._document.project
+        grabbed = self._grabbed.operation_id
+        target = self._drop_target_at(position)
+        if (
+            target is None
+            or grabbed not in project.operations
+            or target.operation_id == project.parent_of(grabbed)
+        ):
+            self._set_drop_target(None, None, position)
+            return
+        refusal = add_to_group_refusal(
+            project, self.selected_operation_ids(), target.operation_id
+        )
+        if refusal is AddToGroupRefusal.ALREADY_INSIDE:
+            self._set_drop_target(None, None, position)
+        else:
+            self._set_drop_target(target, refusal, position)
+
     def commit_moves(self) -> None:
         """Record the items moved since the last mouse press as one command.
 
         Moving a frame moves its content and the group's own position;
-        moving a collapsed group moves its hidden content along.
+        moving a collapsed group moves its hidden content along. If the
+        selection was dropped on a group it can enter (see
+        ``drag_moves``), it is added to the group in the same command.
         """
         pressed, self._press_positions = self._press_positions, {}
+        group = self._drop_group
+        self._set_drop_target(None, None, QPointF())
         if self._document is None:
             return
         project = self._document.project
@@ -366,8 +425,74 @@ class NodeScene(QGraphicsScene):
                 moved += project.descendants_of(operation_id)
             for moved_id in moved:
                 moves[moved_id] = _shifted(self._position_of(moved_id), delta)
-        if moves:
-            move_operations(self._document.undo_stack, moves)
+        if not moves:
+            return
+        stack = self._document.undo_stack
+        selection = self.selected_operation_ids()
+        if (
+            group is not None
+            and add_to_group_refusal(project, selection, group) is None
+        ):
+            add_to_group(stack, selection, group, moves)
+        else:
+            move_operations(stack, moves)
+
+    def _drop_target_at(self, position: QPointF) -> OperationItem | None:
+        """Topmost group under ``position`` that is not dragged, if any."""
+        assert self._document is not None
+        project = self._document.project
+        for item in self.items(position):
+            if isinstance(item, LinkPort):
+                item = item.owner
+            if not isinstance(item, OperationItem) or _is_dragged(item):
+                continue
+            if isinstance(item, GroupFrame) or project.is_group(item.operation_id):
+                return item
+        return None
+
+    def _set_drop_target(
+        self,
+        target: OperationItem | None,
+        refusal: AddToGroupRefusal | None,
+        position: QPointF,
+    ) -> None:
+        """Outline the drop target, with the refusal's reason next to the mouse."""
+        if self._drop_target is not None and self._drop_target is not target:
+            self._drop_target.set_highlight(None)
+        self._drop_target = target
+        self._drop_group = None
+        if target is not None:
+            valid = refusal is None
+            target.set_highlight(
+                LinkHighlight.VALID if valid else LinkHighlight.INVALID
+            )
+            if valid:
+                self._drop_group = target.operation_id
+        message = "" if refusal is None else strings.add_to_group_refusal(refusal)
+        self._show_drop_message(message, position)
+
+    def _show_drop_message(self, message: str, position: QPointF) -> None:
+        if not message:
+            if self._drop_label is not None and self._drop_label.scene() is self:
+                self.removeItem(self._drop_label)
+            self._drop_label = None
+            return
+        if self._drop_label is None:
+            self._drop_label = QGraphicsSimpleTextItem()
+            self._drop_label.setFlag(
+                QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations
+            )
+            self._drop_label.setBrush(style.LINK_INVALID)
+            self._drop_label.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+            self._drop_label.setZValue(10)
+            self.addItem(self._drop_label)
+        self._drop_label.setText(message)
+        self._drop_label.setPos(position + QPointF(12, 12))
+
+    @property
+    def drop_message(self) -> str:
+        """Why the dragged selection cannot enter the group under the mouse."""
+        return "" if self._drop_label is None else self._drop_label.text()
 
     def _position_of(self, operation_id: OperationId) -> Position:
         assert self._document is not None
@@ -739,6 +864,16 @@ def _position(project: Project, operation_id: OperationId, index: int) -> Positi
 def _set_parent(item: QGraphicsItem, parent: QGraphicsItem | None) -> None:
     """Reparent ``item``, None making it a top-level item."""
     item.setParentItem(parent)  # type: ignore[arg-type]  # the stubs forbid None
+
+
+def _is_dragged(item: QGraphicsItem) -> bool:
+    """Whether the item is selected or inside a selected item (moved with it)."""
+    current: QGraphicsItem | None = item
+    while current is not None:
+        if current.isSelected():
+            return True
+        current = current.parentItem()
+    return False
 
 
 def _shifted(position: Position, delta: QPointF) -> Position:

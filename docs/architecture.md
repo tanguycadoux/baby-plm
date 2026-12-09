@@ -155,6 +155,20 @@ nodale (une seule entrée d'historique).
   opération ordinaire, avec ses propres données. Dans la vue nodale, les
   opérations sorties gardent leur position à l'écran ; le cadre du groupe
   se recalcule autour des enfants restants.
+- **Ajouter à un groupe** (`app.add_to_group`) : glisser des opérations ou
+  des groupes sélectionnés sur un groupe les y range, en une seule entrée
+  d'historique (« Ajouter au groupe ») avec leur déplacement. Seules les
+  opérations les plus extérieures de la sélection comptent ; celles qui sont
+  déjà dans le groupe, à n'importe quelle profondeur, restent où elles sont.
+  Les autres deviennent enfants du groupe et se placent après son dernier
+  descendant dans l'ordre des opérations, en gardant leur ordre. Les
+  dépendances ne changent pas. La règle est dans `app.add_to_group_refusal`
+  (sans Qt), qui refuse :
+  - une cible qui n'est pas un groupe ;
+  - une sélection déjà entièrement dans le groupe (rien à faire) ;
+  - un groupe dans lui-même ou dans son propre contenu ;
+  - une opération (ou l'un de ses descendants) reliée par une dépendance au
+    groupe ou à l'un de ses ancêtres, qui deviendraient ses ancêtres.
 - **Dissoudre** transfère les dépendances du groupe à ses enfants, sans
   créer de doublon : un prédécesseur du groupe précède chaque enfant sans
   prédécesseur dans le groupe, et chaque enfant sans successeur dans le
@@ -178,6 +192,17 @@ nodale (une seule entrée d'historique).
     extérieur qui la cache. Une flèche dont les deux extrémités sont
     cachées dans le même groupe n'est pas tracée, et plusieurs
     dépendances entre les mêmes éléments visibles n'en font qu'une.
+  - pendant qu'on déplace la sélection à la souris, le groupe visé (le
+    cadre déplié ou le groupe replié le plus haut sous la souris, hors
+    éléments déplacés) est entouré en **vert** si elle peut y entrer, en
+    **rouge** sinon, avec la raison à côté de la souris. La relâcher sur un
+    groupe valide l'y ajoute ; sur un groupe refusé, elle est seulement
+    déplacée. Les éléments gardent leur position à l'écran et le cadre
+    s'agrandit autour d'eux ; sur un groupe replié, ils disparaissent dans
+    le groupe, à l'endroit où ils ont été lâchés ;
+  - le groupe qui contient déjà l'élément saisi n'est jamais visé : le
+    déplacer dans son cadre est un simple déplacement (le cadre suit ses
+    enfants). Sortir d'un groupe reste l'action Dégrouper.
 - **Liste des opérations** (panneau latéral, masquable depuis le menu
   Affichage) : un arbre de toutes les opérations, avec le préfixe de leur
   type et leur libellé ; un groupe contient la liste indentée de ses enfants.

@@ -23,7 +23,7 @@ GraphicsItemFlag = QGraphicsItem.GraphicsItemFlag
 
 
 class LinkHighlight(Enum):
-    """How an item is outlined while a link is dragged over it."""
+    """How an item is outlined while a link or a selection is dragged over it."""
 
     VALID = auto()
     INVALID = auto()
@@ -104,7 +104,7 @@ class OperationItem(QGraphicsItem):
         return self._highlight
 
     def set_highlight(self, highlight: LinkHighlight | None) -> None:
-        """Outline the item as a valid or invalid link target, or not at all."""
+        """Outline the item as a valid or invalid target, or not at all."""
         if highlight != self._highlight:
             self._highlight = highlight
             self.update()
