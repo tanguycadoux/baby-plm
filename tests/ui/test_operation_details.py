@@ -18,7 +18,7 @@ from baby_plm.app import (
     set_operation_resource,
 )
 from baby_plm.domain import (
-    ASSEMBLY,
+    FABRICATION,
     LOGISTICS,
     Dependency,
     DurationMode,
@@ -320,7 +320,7 @@ def test_computed_group_duration_is_read_only(
     assert dock.mode_combo.currentData() is DurationMode.COMPUTED
     assert dock.duration_edit.isReadOnly()
     assert dock.duration_edit.text() == "1 h 35 min"
-    assert dock.type_combo.currentData() == ASSEMBLY.id
+    assert dock.type_combo.currentData() == FABRICATION.id
 
 
 def test_computed_duration_follows_the_content(
