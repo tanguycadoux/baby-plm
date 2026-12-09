@@ -42,7 +42,8 @@ class OperationItem(QGraphicsItem):
     """A movable, selectable item showing an operation, that arrows attach to.
 
     Items nested in an expanded group are child items of its frame, so
-    that moving the frame moves its content.
+    that moving the frame moves its content. Its ports are shown while the
+    mouse is over the item, and on every item while a link is dragged.
     """
 
     def __init__(self, operation: Operation) -> None:
@@ -50,12 +51,16 @@ class OperationItem(QGraphicsItem):
         self._operation = operation
         self._edges: list[DependencyEdge] = []
         self._highlight: LinkHighlight | None = None
+        self._hovered = False
+        self._linking = False
+        self.setAcceptHoverEvents(True)
         self.setFlag(GraphicsItemFlag.ItemIsMovable)
         self.setFlag(GraphicsItemFlag.ItemIsSelectable)
         self.setFlag(GraphicsItemFlag.ItemSendsGeometryChanges)
         self.setFlag(GraphicsItemFlag.ItemSendsScenePositionChanges)
         self.input_port = LinkPort(self, PortSide.INPUT)
         self.output_port = LinkPort(self, PortSide.OUTPUT)
+        self._show_ports()
 
     def port(self, side: PortSide) -> "LinkPort":
         return self.input_port if side is PortSide.INPUT else self.output_port
@@ -70,6 +75,29 @@ class OperationItem(QGraphicsItem):
         """Put the ports at their anchors, after the item was resized."""
         for port in (self.input_port, self.output_port):
             port.setPos(self.port_anchor(port.side))
+
+    def set_linking(self, linking: bool) -> None:
+        """Show the ports while a link is dragged, whether hovered or not."""
+        self._linking = linking
+        self._show_ports()
+
+    def _show_ports(self) -> None:
+        """Hidden ports are neither drawn nor clickable."""
+        visible = self._hovered or self._linking
+        self.input_port.setVisible(visible)
+        self.output_port.setVisible(visible)
+
+    @override
+    def hoverEnterEvent(self, event: QGraphicsSceneHoverEvent) -> None:
+        self._hovered = True
+        self._show_ports()
+        super().hoverEnterEvent(event)
+
+    @override
+    def hoverLeaveEvent(self, event: QGraphicsSceneHoverEvent) -> None:
+        self._hovered = False
+        self._show_ports()
+        super().hoverLeaveEvent(event)
 
     @property
     def highlight(self) -> LinkHighlight | None:
@@ -177,15 +205,27 @@ class LinkPort(QGraphicsItem):
     Dragging from the output port (right) draws a dependency to the item
     dropped on; dragging from the input port (left) draws one from it.
     The scene handles the drag; the port only shows where it starts, and
-    highlights when the mouse is over it.
+    is filled when the mouse is over it or when it is where a dragged
+    link would attach.
     """
 
     def __init__(self, owner: OperationItem, side: PortSide) -> None:
         super().__init__(owner)
         self.side = side
         self._hovered = False
+        self._emphasized = False
         self.setAcceptHoverEvents(True)
         self.setCursor(Qt.CursorShape.CrossCursor)
+
+    @property
+    def is_emphasized(self) -> bool:
+        return self._emphasized
+
+    def set_emphasized(self, emphasized: bool) -> None:
+        """Fill the port: a dragged link would attach here."""
+        if emphasized != self._emphasized:
+            self._emphasized = emphasized
+            self.update()
 
     @property
     def owner(self) -> OperationItem:
@@ -213,7 +253,8 @@ class LinkPort(QGraphicsItem):
     ) -> None:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(QPen(style.NODE_BORDER, 1.0))
-        painter.setBrush(style.PORT_HOVER_FILL if self._hovered else style.PORT_FILL)
+        filled = self._hovered or self._emphasized
+        painter.setBrush(style.PORT_HOVER_FILL if filled else style.PORT_FILL)
         radius = style.PORT_RADIUS
         painter.drawEllipse(QPointF(0, 0), radius, radius)
 

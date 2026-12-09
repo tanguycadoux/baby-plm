@@ -163,7 +163,9 @@ nodale (une seule entrée d'historique).
 - Chaque élément de la vue nodale (opération, groupe replié, cadre d'un
   groupe déplié) porte deux **ports** : une pastille d'**entrée** au milieu
   de son bord gauche et une pastille de **sortie** au milieu de son bord
-  droit.
+  droit. Les ports ne s'affichent qu'au survol de leur élément, et sur
+  tous les éléments pendant qu'on glisse une liaison (le port où elle
+  s'accrocherait est alors rempli). Un port caché n'est pas cliquable.
 - Une flèche part du port de sortie de l'élément amont et arrive au port
   d'entrée de l'élément aval (les éléments visibles qui représentent ses
   extrémités). C'est une courbe de Bézier horizontale : elle quitte la
@@ -188,8 +190,10 @@ nodale (une seule entrée d'historique).
   ses descendants, et de tout cycle sur le graphe déplié
   (`domain.would_create_cycle`). Viser le cadre d'un groupe déplié ou un
   groupe replié relie le groupe lui-même.
-- Un clic sur une flèche (ou juste à côté) la sélectionne ; elle est alors
-  plus épaisse et bleue. Suppr, **Édition > Supprimer** ou le menu
+- Seul un clic sur une flèche (ou juste à côté) la sélectionne ; elle est
+  alors plus épaisse et bleue. La sélection au lasso ne prend que les
+  nœuds et les cadres, jamais les flèches ; supprimer des opérations
+  supprime quand même leurs dépendances. Suppr, **Édition > Supprimer** ou le menu
   contextuel suppriment ensemble les flèches et les opérations
   sélectionnées, en une seule entrée d'historique
   (`app.remove_elements`). Une flèche qui représente plusieurs dépendances

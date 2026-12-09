@@ -396,6 +396,8 @@ class NodeScene(QGraphicsScene):
             return
         self._link = LinkPreview(item.port(side))
         self.addItem(self._link)
+        for shown in self._items.values():
+            shown.set_linking(True)
         self.drag_link(position)
 
     def drag_link(self, position: QPointF) -> None:
@@ -462,15 +464,24 @@ class NodeScene(QGraphicsScene):
     def cancel_link(self) -> None:
         """Stop dragging a dependency, without adding it."""
         self._set_link_target(None, valid=False)
+        if self._link is not None:
+            for shown in self._items.values():
+                shown.set_linking(False)
         link, self._link = self._link, None
         if link is not None and link.scene() is self:
             self.removeItem(link)
 
     def _set_link_target(self, target: OperationItem | None, valid: bool) -> None:
+        """Outline the target, and fill the port the dragged link would join."""
         if self._link_target is not None and self._link_target is not target:
             self._link_target.set_highlight(None)
+            self._link_target.input_port.set_emphasized(False)
+            self._link_target.output_port.set_emphasized(False)
         self._link_target = target
-        if target is not None:
+        if target is not None and self._link is not None:
+            side = self._link.port.side
+            opposite = PortSide.INPUT if side is PortSide.OUTPUT else PortSide.OUTPUT
+            target.port(opposite).set_emphasized(valid)
             target.set_highlight(
                 LinkHighlight.VALID if valid else LinkHighlight.INVALID
             )
@@ -628,7 +639,7 @@ class NodeScene(QGraphicsScene):
         if edge is not None:
             if not edge.isSelected():
                 self.clearSelection()
-                edge.setSelected(True)
+                edge.select()
             delete = menu.addAction(strings.ACTION_DELETE)
             delete.triggered.connect(self.delete_selection)
         elif item is None:

@@ -2,7 +2,7 @@
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QKeyEvent, QPainterPath
+from PySide6.QtGui import QKeyEvent, QMouseEvent, QPainterPath
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
@@ -82,6 +82,19 @@ def port_point(
     return view.mapFromScene(item.port(side).scenePos())
 
 
+def hover(view: NodeView, point: QPoint) -> None:
+    """Move the mouse without any button pressed."""
+    event = QMouseEvent(
+        QEvent.Type.MouseMove,
+        QPointF(point),
+        QPointF(point),
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    QApplication.sendEvent(view.viewport(), event)
+
+
 def center_point(view: NodeView, item: OperationItem) -> QPoint:
     return view.mapFromScene(item.center())
 
@@ -92,9 +105,11 @@ def start_link(
     to: QPoint,
     side: PortSide = PortSide.OUTPUT,
 ) -> None:
-    """Press on a port of ``source`` and move to ``to``, without releasing."""
+    """Hover ``source``, press on its port and move to ``to``, without releasing."""
     viewport = view.viewport()
+    hover(view, center_point(view, source))
     start = port_point(view, source, side)
+    hover(view, start)
     send_mouse(viewport, Press, start, Left)
     send_mouse(viewport, Move, start + QPoint(0, 20), Qt.MouseButton.NoButton)
     send_mouse(viewport, Move, to, Qt.MouseButton.NoButton)
@@ -318,6 +333,68 @@ def test_link_from_a_collapsed_group(
     assert document.project.dependencies[-1] == Dependency(group, drill.id)
 
 
+# Port visibility
+
+
+def ports_visible(item: OperationItem) -> bool:
+    return item.input_port.isVisible() and item.output_port.isVisible()
+
+
+def test_ports_are_hidden_until_the_item_is_hovered(
+    view: NodeView, scene: NodeScene
+) -> None:
+    drill, paint = scene.node(DRILL.id), scene.node(PAINT.id)
+    assert not ports_visible(drill)
+
+    hover(view, center_point(view, drill))
+
+    assert ports_visible(drill)
+    assert not ports_visible(paint)
+    hover(view, center_point(view, paint))
+    assert not ports_visible(drill)
+
+
+def test_hidden_port_is_not_clickable(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    hover(view, view.mapFromScene(QPointF(-300, 400)))
+    drill = scene.node(DRILL.id)
+    outside = view.mapFromScene(drill.output_port.scenePos() + QPointF(6, 0))
+
+    send_mouse(view.viewport(), Press, outside, Left)
+
+    assert not scene.is_linking
+    send_mouse(view.viewport(), Release, outside, Left)
+
+
+def test_all_ports_are_shown_while_linking(
+    view: NodeView, scene: NodeScene, group: OperationId
+) -> None:
+    paint = scene.node(PAINT.id)
+
+    start_link(view, scene.node(DRILL.id), center_point(view, paint))
+
+    for item in (scene.node(CUT.id), scene.frame(group), paint):
+        assert ports_visible(item)
+    assert paint.input_port.is_emphasized
+    send_mouse(view.viewport(), Release, view.mapFromScene(QPointF(-300, 400)), Left)
+    assert not ports_visible(scene.node(CUT.id))
+    assert not paint.input_port.is_emphasized
+
+
+def test_reverse_drag_emphasizes_the_output_port(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    saw = Operation("Saw")
+    document.undo_stack.push(AddOperation(saw, Position(-300, 300)))
+    node = scene.node(saw.id)
+
+    start_link(view, scene.node(DRILL.id), center_point(view, node), PortSide.INPUT)
+
+    assert node.output_port.is_emphasized
+    assert not node.input_port.is_emphasized
+
+
 # Ports and arrow geometry
 
 
@@ -417,9 +494,34 @@ def test_click_near_an_arrow_selects_it(view: NodeView, scene: NodeScene) -> Non
     assert scene.edge(dependency).isSelected()
 
 
+def test_rubber_band_selects_nodes_but_not_arrows(
+    view: NodeView, scene: NodeScene
+) -> None:
+    hover(view, view.mapFromScene(QPointF(-400, -200)))
+    corner = view.mapFromScene(QPointF(-400, -200))
+    end = view.mapFromScene(QPointF(1000, 500))
+
+    send_mouse(view.viewport(), Press, corner, Left)
+    send_mouse(view.viewport(), Move, end, Qt.MouseButton.NoButton)
+    send_mouse(view.viewport(), Release, end, Left)
+
+    assert DRILL.id in scene.selected_operation_ids()
+    assert scene.selected_dependencies() == []
+
+
+def test_set_selected_cannot_select_an_arrow(scene: NodeScene) -> None:
+    edge = scene.edge(Dependency(WELD.id, PAINT.id))
+
+    edge.setSelected(True)
+
+    assert not edge.isSelected()
+    edge.select()
+    assert edge.isSelected()
+
+
 def test_delete_selected_arrow(scene: NodeScene, document: Document) -> None:
     dependency = Dependency(WELD.id, PAINT.id)
-    scene.edge(dependency).setSelected(True)
+    scene.edge(dependency).select()
 
     scene.delete_selection()
 
@@ -433,7 +535,7 @@ def test_delete_arrows_and_operations_together(
     scene: NodeScene, document: Document
 ) -> None:
     before = document.project.dependencies
-    scene.edge(Dependency(WELD.id, PAINT.id)).setSelected(True)
+    scene.edge(Dependency(WELD.id, PAINT.id)).select()
     scene.node(DRILL.id).setSelected(True)
 
     scene.delete_selection()
@@ -453,7 +555,7 @@ def test_deleting_a_merged_arrow_removes_all_its_dependencies(
     edge = scene.edge(Dependency(DRILL.id, CUT.id))
     assert len(edge.dependencies) == 2
 
-    edge.setSelected(True)
+    edge.select()
     scene.delete_selection()
 
     # The arrows hidden in the group or leaving it are kept.
@@ -472,7 +574,7 @@ def test_delete_action_follows_arrow_selection(qtbot: QtBot) -> None:
     stack.push(AddDependency(Dependency(CUT.id, WELD.id)))
     assert not window.delete_action.isEnabled()
 
-    window.node_scene.edge(Dependency(CUT.id, WELD.id)).setSelected(True)
+    window.node_scene.edge(Dependency(CUT.id, WELD.id)).select()
 
     assert window.delete_action.isEnabled()
     window.delete_action.trigger()

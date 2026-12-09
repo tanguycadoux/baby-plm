@@ -1,7 +1,7 @@
 """Graphics items drawing dependencies as arrows between the ports of two items."""
 
 import math
-from typing import override
+from typing import Any, override
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
@@ -15,6 +15,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QGraphicsItem,
     QGraphicsPathItem,
+    QGraphicsSceneMouseEvent,
     QGraphicsSimpleTextItem,
     QStyleOptionGraphicsItem,
     QWidget,
@@ -27,6 +28,8 @@ from baby_plm.ui.node_editor.operation_item import (
     OperationItem,
     PortSide,
 )
+
+GraphicsItemChange = QGraphicsItem.GraphicsItemChange
 
 MIN_CURVE_OFFSET = 50.0
 """Smallest horizontal distance from a port to its Bézier control point."""
@@ -76,8 +79,9 @@ class DependencyEdge(ArrowItem):
     group, so one arrow can stand for several dependencies: deleting the
     arrow deletes all of them.
 
-    The arrow can be selected by a click near it, and is then drawn
-    thicker and in the selection color.
+    The arrow is selected only by a click near it (or ``select``), never
+    by the rubber band, and is then drawn thicker and in the selection
+    color.
     """
 
     def __init__(
@@ -90,6 +94,7 @@ class DependencyEdge(ArrowItem):
         self.dependencies = dependencies
         self.source = source
         self.target = target
+        self._may_select = False
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
         self.setZValue(0)
         source.attach_edge(self)
@@ -107,7 +112,41 @@ class DependencyEdge(ArrowItem):
             self.source.output_port.scenePos(), self.target.input_port.scenePos()
         )
 
+    def select(self, selected: bool = True) -> None:
+        """Select or deselect the arrow (``setSelected`` cannot select it)."""
+        self._may_select = True
+        try:
+            self.setSelected(selected)
+        finally:
+            self._may_select = False
+
     # QGraphicsItem
+
+    @override
+    def itemChange(self, change: GraphicsItemChange, value: Any) -> Any:
+        if (
+            change == GraphicsItemChange.ItemSelectedChange
+            and value
+            and not self._may_select
+        ):
+            return False  # the rubber band selects nodes and frames only
+        return super().itemChange(change, value)
+
+    @override
+    def mousePressEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        self._may_select = True
+        try:
+            super().mousePressEvent(event)
+        finally:
+            self._may_select = False
+
+    @override
+    def mouseReleaseEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        self._may_select = True
+        try:
+            super().mouseReleaseEvent(event)
+        finally:
+            self._may_select = False
 
     @override
     def shape(self) -> QPainterPath:
