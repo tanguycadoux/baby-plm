@@ -194,3 +194,63 @@ def test_move_operation_returns_previous_position(project: Project) -> None:
 def test_move_unknown_operation_is_rejected(project: Project) -> None:
     with pytest.raises(UnknownOperationError):
         project.move_operation(new_operation_id(), Position(0, 0))
+
+
+# Exact restoration (undo support)
+
+
+def test_restore_operation_keeps_insertion_order(project: Project) -> None:
+    cut = add(project, "Cut")
+    weld = add(project, "Weld")
+    paint = add(project, "Paint")
+    deps = [
+        Dependency(cut.id, paint.id),
+        Dependency(cut.id, weld.id),
+        Dependency(weld.id, paint.id),
+    ]
+    for dependency in deps:
+        project.add_dependency(dependency)
+
+    project.restore_operation(project.remove_operation(weld.id))
+
+    assert list(project.operations) == [cut.id, weld.id, paint.id]
+    assert project.dependencies == tuple(deps)
+
+
+def test_add_operation_at_index(project: Project) -> None:
+    cut = add(project, "Cut")
+    paint = add(project, "Paint")
+    weld = Operation("Weld")
+
+    project.add_operation(weld, index=1)
+
+    assert list(project.operations) == [cut.id, weld.id, paint.id]
+
+
+def test_remove_dependency_returns_its_index(project: Project) -> None:
+    cut = add(project, "Cut")
+    weld = add(project, "Weld")
+    paint = add(project, "Paint")
+    first, second = Dependency(cut.id, weld.id), Dependency(weld.id, paint.id)
+    project.add_dependency(first)
+    project.add_dependency(second)
+
+    index = project.remove_dependency(first)
+    project.add_dependency(first, index)
+
+    assert index == 0
+    assert project.dependencies == (first, second)
+
+
+def test_clear_position(project: Project) -> None:
+    cut = add(project, "Cut", Position(1, 2))
+
+    assert project.clear_position(cut.id) == Position(1, 2)
+    assert project.clear_position(cut.id) is None
+    assert project.positions == {}
+    assert list(project.operations) == [cut.id]
+
+
+def test_clear_position_of_unknown_operation_is_rejected(project: Project) -> None:
+    with pytest.raises(UnknownOperationError):
+        project.clear_position(new_operation_id())

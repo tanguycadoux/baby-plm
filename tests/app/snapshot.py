@@ -8,12 +8,15 @@ from baby_plm.domain import Dependency, Operation, OperationId, Position, Projec
 
 @dataclass(frozen=True)
 class Snapshot:
-    """Project content, ignoring the insertion order of its collections."""
+    """Project content, including the insertion order of operations and dependencies.
+
+    Positions are compared as a mapping: their order carries no meaning.
+    """
 
     name: str
     start_date: date | None
-    operations: dict[OperationId, Operation]
-    dependencies: frozenset[Dependency]
+    operations: tuple[tuple[OperationId, Operation], ...]
+    dependencies: tuple[Dependency, ...]
     positions: dict[OperationId, Position]
 
 
@@ -22,7 +25,7 @@ def snapshot(project: Project) -> Snapshot:
     return Snapshot(
         name=project.name,
         start_date=project.start_date,
-        operations=dict(project.operations),
-        dependencies=frozenset(project.dependencies),
+        operations=tuple(project.operations.items()),
+        dependencies=project.dependencies,
         positions=dict(project.positions),
     )

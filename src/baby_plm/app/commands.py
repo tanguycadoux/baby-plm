@@ -1,7 +1,5 @@
 """Concrete commands editing operations, dependencies and layout."""
 
-from dataclasses import replace
-
 from baby_plm.app.command import Command
 from baby_plm.domain import (
     Dependency,
@@ -78,7 +76,7 @@ class MoveOperation(Command):
 
     def undo(self, project: Project) -> None:
         if self._old is None:
-            _clear_position(project, self._operation_id)
+            project.clear_position(self._operation_id)
         else:
             project.move_operation(self._operation_id, self._old)
 
@@ -113,20 +111,11 @@ class RemoveDependency(Command):
 
     def __init__(self, dependency: Dependency) -> None:
         self._dependency = dependency
+        self._index: int | None = None
 
     def redo(self, project: Project) -> None:
-        project.remove_dependency(self._dependency)
+        self._index = project.remove_dependency(self._dependency)
 
     def undo(self, project: Project) -> None:
-        project.add_dependency(self._dependency)
-
-
-def _clear_position(project: Project, operation_id: OperationId) -> None:
-    """Remove the node position of an operation.
-
-    The domain has no direct way to do it, so the operation is removed and
-    restored without position (it then moves to the end of the insertion
-    order, as after undoing a removal).
-    """
-    removed = project.remove_operation(operation_id)
-    project.restore_operation(replace(removed, position=None))
+        assert self._index is not None, "undo called before redo"
+        project.add_dependency(self._dependency, self._index)
