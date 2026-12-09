@@ -135,6 +135,11 @@ d'autres (nom et préfixe), qui sont enregistrés dans le fichier du projet.
 
 ### Codes automatiques
 
+> **En réflexion** : cette fonctionnalité est sortie du Jalon 1. La règle
+> ci-dessous est une première proposition ; elle doit être revue, notamment
+> pour lever l'ambiguïté des lettres de branche imbriquées (au-delà de `Z`,
+> `AA` peut se lire comme `A` puis `A`). Voir #39.
+
 Les codes sont **toujours calculés** à partir de la gamme : ils ne sont pas
 enregistrés et changent quand on la réorganise. Un code se compose du préfixe
 du type, d'un numéro, et éventuellement de lettres de branche (règle « S1 ») :

@@ -36,8 +36,8 @@ baby-plm remplace ce support par un modèle de données structuré. Les vues
   ressource, images (pour remplacer les captures d'écran).
 - Enregistrer et ouvrir un projet dans un fichier.
 - Validation : détection des cycles, opérations orphelines.
-- Types d'opération (fabrication, assemblage, logistique, types personnalisés)
-  et codes calculés automatiquement (`OP1`, `OP2A`, `ASM3.1`…).
+- Types d'opération (fabrication, assemblage, logistique, types
+  personnalisés).
 - Groupes d'opérations imbriqués (Ctrl+G), affichés en cadres dépliables, et
   liste en arbre de toutes les opérations.
 
@@ -65,6 +65,8 @@ baby-plm remplace ce support par un modèle de données structuré. Les vues
 - Superposer le réel et le prévu dans le GANTT, avec les écarts.
 
 ### Plus tard (idées)
+- Codes calculés automatiquement (`OP1`, `OP2A`, `ASM3.1`…) : règle de
+  numérotation à repenser.
 - Export PDF / image des vues.
 - Ordre de présentation personnalisé, enregistré avec le projet.
 - Importer un autre projet `.bplm` comme groupe (sous-ensemble).
