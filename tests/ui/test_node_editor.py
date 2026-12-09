@@ -1,0 +1,265 @@
+"""Tests for the node editor scene and view."""
+
+from datetime import timedelta
+
+import pytest
+from PySide6.QtCore import QEvent, QLineF, QPoint, QPointF, QRectF, Qt
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtWidgets import QApplication
+from pytestqt.qtbot import QtBot
+
+from baby_plm.app import (
+    AddDependency,
+    AddOperation,
+    Document,
+    RemoveDependency,
+    RemoveOperation,
+    UpdateOperation,
+)
+from baby_plm.domain import Dependency, Operation, Position
+from baby_plm.ui.node_editor import NodeScene, NodeView
+from baby_plm.ui.node_editor.edge_item import border_point
+from baby_plm.ui.node_editor.scene import default_position
+from baby_plm.ui.node_editor.view import MAX_ZOOM, MIN_ZOOM
+
+CUT = Operation("Cut", estimated_duration=timedelta(hours=1), resource="Saw")
+WELD = Operation("Weld")
+
+
+@pytest.fixture
+def document() -> Document:
+    document = Document.new()
+    document.undo_stack.push(AddOperation(CUT, Position(0, 0)))
+    document.undo_stack.push(AddOperation(WELD, Position(300, 0)))
+    document.undo_stack.push(AddDependency(Dependency(CUT.id, WELD.id)))
+    document.undo_stack.set_clean()
+    return document
+
+
+@pytest.fixture
+def scene(qtbot: QtBot, document: Document) -> NodeScene:
+    scene = NodeScene()
+    scene.set_document(document)
+    return scene
+
+
+@pytest.fixture
+def view(qtbot: QtBot, scene: NodeScene) -> NodeView:
+    view = NodeView(scene)
+    qtbot.addWidget(view)
+    view.resize(800, 600)
+    view.show()
+    return view
+
+
+def node_position(scene: NodeScene, operation: Operation) -> tuple[float, float]:
+    pos = scene.node(operation.id).pos()
+    return pos.x(), pos.y()
+
+
+# Synchronization with the document
+
+
+def test_scene_shows_operations_and_dependencies(scene: NodeScene) -> None:
+    assert scene.node_count == 2
+    assert scene.edge_count == 1
+    assert node_position(scene, WELD) == (300, 0)
+    edge = scene.edge(Dependency(CUT.id, WELD.id))
+    assert edge.source is scene.node(CUT.id)
+    assert edge.target is scene.node(WELD.id)
+
+
+def test_operation_without_position_is_placed_on_a_grid(
+    scene: NodeScene, document: Document
+) -> None:
+    paint = Operation("Paint")
+    document.undo_stack.push(AddOperation(paint))
+
+    expected = default_position(2)
+    assert node_position(scene, paint) == (expected.x, expected.y)
+    assert paint.id not in document.project.positions
+
+
+def test_scene_follows_commands_and_undo(scene: NodeScene, document: Document) -> None:
+    document.undo_stack.push(RemoveOperation(CUT.id))
+
+    assert scene.node_count == 1
+    assert scene.edge_count == 0
+
+    document.undo_stack.undo()
+
+    assert scene.node_count == 2
+    assert scene.edge_count == 1
+
+
+def test_scene_follows_dependency_changes(scene: NodeScene, document: Document) -> None:
+    document.undo_stack.push(RemoveDependency(Dependency(CUT.id, WELD.id)))
+
+    assert scene.edge_count == 0
+
+
+def test_node_shows_updated_operation(scene: NodeScene, document: Document) -> None:
+    renamed = Operation("Laser cut", id=CUT.id)
+
+    document.undo_stack.push(UpdateOperation(renamed))
+
+    assert scene.node(CUT.id).operation.label == "Laser cut"
+
+
+def test_new_document_replaces_items(scene: NodeScene) -> None:
+    scene.set_document(Document.new())
+
+    assert scene.node_count == 0
+    assert scene.edge_count == 0
+    assert scene.items() == []
+
+
+def test_detached_scene_ignores_old_document(
+    scene: NodeScene, document: Document
+) -> None:
+    scene.set_document(Document.new())
+
+    document.undo_stack.push(AddOperation(Operation("Paint")))
+
+    assert scene.node_count == 0
+
+
+# Moves
+
+
+def test_moving_a_node_pushes_one_command(scene: NodeScene, document: Document) -> None:
+    scene.begin_moves()
+    scene.node(CUT.id).setPos(50, 80)
+    scene.commit_moves()
+
+    assert document.project.positions[CUT.id] == Position(50, 80)
+    assert document.undo_stack.undo_text == "Déplacer l'opération"
+    assert document.is_modified
+
+
+def test_moving_several_nodes_is_one_history_entry(
+    scene: NodeScene, document: Document
+) -> None:
+    scene.begin_moves()
+    scene.node(CUT.id).setPos(10, 10)
+    scene.node(WELD.id).setPos(400, 10)
+    scene.commit_moves()
+
+    assert document.undo_stack.undo_text == "Déplacer les opérations"
+    document.undo_stack.undo()
+    assert node_position(scene, CUT) == (0, 0)
+    assert node_position(scene, WELD) == (300, 0)
+    assert not document.is_modified
+
+
+def test_click_without_move_pushes_nothing(
+    scene: NodeScene, document: Document
+) -> None:
+    scene.begin_moves()
+    scene.commit_moves()
+
+    assert not document.is_modified
+    assert document.undo_stack.undo_text == "Relier les opérations"
+
+
+def test_undo_move_puts_node_back(scene: NodeScene, document: Document) -> None:
+    scene.begin_moves()
+    scene.node(CUT.id).setPos(50, 80)
+    scene.commit_moves()
+
+    document.undo_stack.undo()
+
+    assert node_position(scene, CUT) == (0, 0)
+
+
+def test_edge_follows_moved_node(scene: NodeScene) -> None:
+    edge = scene.edge(Dependency(CUT.id, WELD.id))
+    before = edge.path().boundingRect()
+
+    scene.node(WELD.id).setPos(300, 400)
+
+    assert edge.path().boundingRect() != before
+
+
+def test_drag_with_the_mouse_moves_the_node(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    view.reset_zoom()
+    start = view.mapFromScene(scene.node(CUT.id).center())
+    end = start + QPoint(40, 30)
+    viewport = view.viewport()
+
+    send_mouse(viewport, QEvent.Type.MouseButtonPress, start, Qt.MouseButton.LeftButton)
+    send_mouse(viewport, QEvent.Type.MouseMove, end, Qt.MouseButton.NoButton)
+    send_mouse(viewport, QEvent.Type.MouseButtonRelease, end, Qt.MouseButton.LeftButton)
+
+    assert document.project.positions[CUT.id] == Position(40, 30)
+
+
+def send_mouse(
+    widget: object, kind: QEvent.Type, pos: QPoint, button: Qt.MouseButton
+) -> None:
+    buttons = (
+        Qt.MouseButton.LeftButton
+        if kind != QEvent.Type.MouseButtonRelease
+        else Qt.MouseButton.NoButton
+    )
+    event = QMouseEvent(
+        kind,
+        QPointF(pos),
+        QPointF(pos),
+        button,
+        buttons,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    QApplication.sendEvent(widget, event)  # type: ignore[arg-type]
+
+
+# Geometry
+
+
+def test_border_point_is_on_the_rectangle_side() -> None:
+    rect = QRectF(0, 0, 100, 50)
+    point = border_point(rect, QLineF(QPointF(50, 25), QPointF(250, 25)))
+
+    assert point == QPointF(100, 25)
+
+
+# View
+
+
+def test_zoom_in_and_out(view: NodeView) -> None:
+    view.zoom_in()
+    assert view.zoom > 1
+
+    view.reset_zoom()
+    view.zoom_out()
+    assert view.zoom < 1
+
+
+def test_zoom_is_clamped(view: NodeView) -> None:
+    for _ in range(50):
+        view.zoom_in()
+    assert view.zoom == pytest.approx(MAX_ZOOM)
+
+    for _ in range(100):
+        view.zoom_out()
+    assert view.zoom == pytest.approx(MIN_ZOOM)
+
+
+def test_fit_all_shows_every_node(view: NodeView, scene: NodeScene) -> None:
+    view.fit_all()
+
+    visible = view.mapToScene(view.viewport().rect()).boundingRect()
+    for operation in (CUT, WELD):
+        assert visible.contains(scene.node(operation.id).scene_rect())
+    assert view.zoom <= 1
+
+
+def test_fit_all_on_empty_scene_resets_zoom(view: NodeView, scene: NodeScene) -> None:
+    scene.set_document(Document.new())
+    view.zoom_in()
+
+    view.fit_all()
+
+    assert view.zoom == pytest.approx(1)

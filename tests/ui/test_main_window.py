@@ -255,3 +255,34 @@ def test_close_with_changes_discarded(window: MainWindow, prompts: FakePrompts) 
     prompts.save_choice = SaveChoice.DISCARD
 
     assert window.close()
+
+
+# Node editor
+
+
+def test_node_editor_is_the_central_widget(window: MainWindow) -> None:
+    assert window.centralWidget() is window.node_view
+
+
+def test_node_editor_shows_the_opened_document(
+    window: MainWindow, prompts: FakePrompts, tmp_path: Path
+) -> None:
+    prompts.open_path = saved_file(tmp_path)
+
+    window.open_document()
+
+    assert window.node_scene.node_count == 1
+
+
+def test_node_editor_follows_changes(window: MainWindow) -> None:
+    operation = modify(window)
+
+    assert window.node_scene.node(operation.id).operation == operation
+
+
+def test_view_actions_change_the_zoom(window: MainWindow) -> None:
+    window.zoom_in_action.trigger()
+    assert window.node_view.zoom > 1
+
+    window.actual_size_action.trigger()
+    assert window.node_view.zoom == 1

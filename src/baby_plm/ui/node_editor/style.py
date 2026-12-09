@@ -1,0 +1,22 @@
+"""Sizes and colors of the node editor."""
+
+from PySide6.QtGui import QColor
+
+NODE_WIDTH = 180.0
+NODE_HEIGHT = 64.0
+NODE_RADIUS = 8.0
+NODE_PADDING = 10.0
+
+GRID_COLUMNS = 5
+GRID_SPACING_X = NODE_WIDTH + 60.0
+GRID_SPACING_Y = NODE_HEIGHT + 60.0
+
+ARROW_SIZE = 10.0
+
+NODE_FILL = QColor("#ffffff")
+NODE_BORDER = QColor("#5f6b7a")
+NODE_BORDER_SELECTED = QColor("#2f6fde")
+TEXT_PRIMARY = QColor("#1f2933")
+TEXT_SECONDARY = QColor("#6b7785")
+EDGE_COLOR = QColor("#5f6b7a")
+SCENE_BACKGROUND = QColor("#f4f5f7")
