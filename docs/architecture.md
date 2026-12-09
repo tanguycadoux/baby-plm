@@ -36,16 +36,83 @@ ui ──► app ──► domain ◄── scheduling
 Ces règles sont vérifiées automatiquement par
 `import-linter` (`uv run lint-imports`, configuration dans `pyproject.toml`).
 
-## Modèle de domaine (ébauche)
+## Modèle de domaine
 
-- **Project** : nom, date de début, liste d'opérations et de dépendances.
-- **Operation** : identifiant stable (UUID), libellé, description, durée
-  estimée, ressource ou poste, images, position dans la vue nodale.
-- **Dependency** : opération amont → opération aval (fin → début pour commencer).
+- **Project** : nom, date de début, types d'opération personnalisés,
+  opérations et dépendances.
+- **Operation** : identifiant stable (UUID), type, libellé, description,
+  durée estimée, ressource ou poste, images, et groupe parent éventuel.
+- **Dependency** : opération amont → opération aval (fin → début).
 - Plus tard : **Location** (jalon 4), dates réelles et **Baseline** (jalon 5).
 
 La position d'un nœud dans le graphe est une donnée de présentation. Elle est
-enregistrée avec le projet, mais séparément du modèle métier.
+enregistrée avec le projet, mais séparément du modèle métier. C'est aussi le
+cas de l'état replié ou déplié d'un groupe.
+
+### Types d'opération
+
+Chaque opération a un **type**, qui donne le préfixe de son code :
+
+| Type | Préfixe |
+| --- | --- |
+| Fabrication | `OP` |
+| Assemblage | `ASM` |
+| Logistique | `LOG` |
+
+Ces types de base existent dans tous les projets. L'utilisateur peut en créer
+d'autres (nom et préfixe), qui sont enregistrés dans le fichier du projet.
+
+### Groupes
+
+- Une opération peut être le **groupe parent** d'autres opérations : un groupe
+  est une opération à part entière (type, libellé, image, description…) qui en
+  contient d'autres. Les groupes s'imbriquent sans limite de profondeur.
+- **Durée d'un groupe** : saisie, ou calculée automatiquement à partir de ses
+  enfants (chemin le plus long de leurs dépendances).
+- Les **dépendances** peuvent relier des opérations de niveaux différents. Une
+  dépendance vers ou depuis un groupe vaut pour tout son contenu. Une
+  dépendance entre un groupe et l'un de ses descendants est interdite.
+- La **détection des cycles** se fait sur le graphe déplié : une dépendance
+  vers un groupe compte comme une dépendance vers chacun de ses descendants.
+- Grouper (Ctrl+G) crée un groupe autour des opérations sélectionnées, qui
+  doivent avoir le même parent. Dégrouper (Ctrl+Maj+G) supprime le groupe et
+  remonte ses enfants d'un niveau. Les deux sont annulables.
+
+### Codes automatiques
+
+Les codes sont **toujours calculés** à partir de la gamme : ils ne sont pas
+enregistrés et changent quand on la réorganise. Un code se compose du préfixe
+du type, d'un numéro, et éventuellement de lettres de branche (règle « S1 ») :
+
+```
+Débit ─┬─► Usinage ───────────────────────────────┐
+       └─► Pliage ─┬─► Perçage ───┐               ├─► Soudage ─┬─► Peinture ─┐
+                   └─► Taraudage ─┴─► Ébavurage ──┘            └─► Marquage ─┴─► Livraison
+ OP1      OP2A / OP2B   OP3BA / OP3BB     OP4B          OP5       OP6A / OP6B     LOG7
+```
+
+Règles, appliquées niveau par niveau (entre les enfants d'un même parent) :
+
+1. **Projection** : une dépendance entre deux opérations de niveaux différents
+   compte, à chaque niveau, comme une dépendance entre leurs ancêtres
+   respectifs (quand ils diffèrent).
+2. **Numéro** : rang dans le graphe du niveau, c'est-à-dire 1 + la longueur du
+   plus long chemin depuis une opération sans prédécesseur. Le numéro est
+   partagé entre les types (`OP6` → `LOG7`).
+3. **Lettres de branche** : quand une opération a plusieurs successeurs, chacun
+   ouvre une branche identifiée par une lettre (A, B… dans l'ordre de position
+   à l'écran : de haut en bas, puis de gauche à droite). La lettre suit la
+   branche tant qu'elle se poursuit en ligne simple. Une fourche à l'intérieur
+   d'une branche ajoute une lettre (`OP3BA`). Une jonction qui referme toutes
+   les branches d'une même fourche retire la lettre correspondante. Plusieurs
+   opérations sans prédécesseur sont traitées comme les branches d'une fourche.
+4. **Règle de secours** : quand une partie du graphe n'est pas un emboîtement
+   propre de fourches et de jonctions (par exemple une liaison entre deux
+   branches), ses opérations reçoivent une lettre par rang : une lettre
+   seulement si plusieurs opérations ont le même numéro (règle « S2 »).
+5. **Groupes** : les enfants d'un groupe sont numérotés à partir du code du
+   groupe sans son préfixe, suivi d'un point, chacun avec le préfixe de son
+   propre type : le groupe `ASM2` contient `OP2.1`, `LOG2.2A`…
 
 ## Format de fichier
 

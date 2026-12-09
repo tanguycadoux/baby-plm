@@ -36,6 +36,10 @@ baby-plm remplace ce support par un modèle de données structuré. Les vues
   ressource, images (pour remplacer les captures d'écran).
 - Enregistrer et ouvrir un projet dans un fichier.
 - Validation : détection des cycles, opérations orphelines.
+- Types d'opération (fabrication, assemblage, logistique, types personnalisés)
+  et codes calculés automatiquement (`OP1`, `OP2A`, `ASM3.1`…).
+- Groupes d'opérations imbriqués (Ctrl+G), affichés en cadres dépliables, et
+  liste en arbre de toutes les opérations.
 
 ### Jalon 2 : mode présentation
 - Ordre de présentation calculé depuis le graphe : chaque opération passe
@@ -63,6 +67,7 @@ baby-plm remplace ce support par un modèle de données structuré. Les vues
 ### Plus tard (idées)
 - Export PDF / image des vues.
 - Ordre de présentation personnalisé, enregistré avec le projet.
+- Importer un autre projet `.bplm` comme groupe (sous-ensemble).
 - Modèles d'opérations réutilisables.
 
 ## Stack technique
