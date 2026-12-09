@@ -74,7 +74,7 @@ def test_rows_show_type_and_label_with_groups_nesting_their_content(
 ) -> None:
     assert labels(dock) == ["Drill", "Nouveau groupe", "Paint"]
     row = dock.item(group)
-    assert row.text(TYPE_COLUMN) == "ASM"
+    assert row.text(TYPE_COLUMN) == "OP"
     assert child_labels(row) == ["Cut", "Weld"]
     assert dock.item(CUT.id).text(TYPE_COLUMN) == "OP"
     assert row.isExpanded()

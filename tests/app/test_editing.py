@@ -20,6 +20,7 @@ from baby_plm.app import (
 )
 from baby_plm.domain import (
     ASSEMBLY,
+    DEFAULT_OPERATION_TYPE_ID,
     Dependency,
     Operation,
     OperationId,
@@ -119,7 +120,7 @@ def test_group_operations(stack: UndoStack) -> None:
     project = stack.project
     assert project.get_operation(group.id) == group
     assert group.label == "Nouveau groupe"
-    assert group.type_id == ASSEMBLY.id
+    assert group.type_id == DEFAULT_OPERATION_TYPE_ID
     assert project.parent_of(group.id) is None
     assert project.children_of(group.id) == (CUT.id, WELD.id)
     assert list(project.operations) == [group.id, CUT.id, WELD.id, PAINT.id]
