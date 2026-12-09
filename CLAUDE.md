@@ -8,7 +8,8 @@
 - Tout travail part d'une issue rattachée à la milestone de son jalon ; la PR
   la référence (`Closes #n`).
 - Une branche par issue, fusion dans `main` par PR en squash merge, une
-  fois la CI verte. L'utilisateur autorise Claude à fusionner les PR.
+  fois la CI verte. **Ne jamais fusionner une PR sans
+  l'accord explicite de l'utilisateur pour cette PR.**
 - Respecter les règles de dépendance entre couches : `domain` sans Qt ni I/O,
   pas de logique métier dans `ui`.
 - Avant de pousser : `uv run ruff check`, `uv run ruff format --check`,
