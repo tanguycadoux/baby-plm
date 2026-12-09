@@ -47,3 +47,30 @@ class UnknownDependencyError(DomainError):
         super().__init__(f"Unknown dependency: {upstream_id} -> {downstream_id}")
         self.upstream_id = upstream_id
         self.downstream_id = downstream_id
+
+
+# Groups
+
+
+class HierarchyCycleError(DomainError):
+    """An operation cannot be nested in itself or in one of its descendants."""
+
+    def __init__(self, operation_id: UUID, parent_id: UUID) -> None:
+        super().__init__(
+            f"Operation cannot be nested in itself or a descendant: "
+            f"{operation_id} -> {parent_id}"
+        )
+        self.operation_id = operation_id
+        self.parent_id = parent_id
+
+
+class AncestorDependencyError(DomainError):
+    """A dependency cannot link an operation and one of its ancestors."""
+
+    def __init__(self, upstream_id: UUID, downstream_id: UUID) -> None:
+        super().__init__(
+            f"Dependency between a group and its content: "
+            f"{upstream_id} -> {downstream_id}"
+        )
+        self.upstream_id = upstream_id
+        self.downstream_id = downstream_id

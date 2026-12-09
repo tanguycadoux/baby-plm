@@ -5,9 +5,15 @@ by ``Project`` itself; this module only checks properties of the whole
 graph. Every function is pure and its output is deterministic: operations
 are considered in project insertion order, successors in dependency
 insertion order.
+
+Groups: a dependency from or to a group applies to its whole content.
+Cycles are therefore searched in the expanded graph, where a dependency
+``u -> v`` links every operation of the subtree of ``u`` (``u`` and its
+descendants) to every operation of the subtree of ``v``. Warnings still
+name the project's own operations.
 """
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from baby_plm.domain.dependency import Dependency
@@ -80,8 +86,10 @@ def find_cycles(project: Project) -> list[tuple[OperationId, ...]]:
 def find_isolated_operations(project: Project) -> list[OperationId]:
     """Return the operations without any dependency, in insertion order.
 
-    A lone operation is not isolated: the check only applies to projects
-    with more than one operation.
+    An operation is linked when a dependency involves it, one of its
+    ancestors or one of its descendants. A lone operation is not
+    isolated: the check only applies to projects with more than one
+    operation.
     """
     if len(project.operations) < 2:
         return []
@@ -93,37 +101,67 @@ def find_isolated_operations(project: Project) -> list[OperationId]:
     return [
         operation_id
         for operation_id in project.operations
-        if operation_id not in linked
+        if not _family(project, operation_id) & linked
     ]
 
 
 def would_create_cycle(project: Project, dependency: Dependency) -> bool:
     """Return whether adding ``dependency`` would close a cycle through it.
 
-    A self-dependency counts as a cycle. Raises ``UnknownOperationError``
-    if either end does not belong to the project.
+    The check is made on the expanded graph. A self-dependency, or a
+    dependency between an operation and one of its ancestors, counts as a
+    cycle. Raises ``UnknownOperationError`` if either end does not belong
+    to the project.
     """
-    project.get_operation(dependency.upstream)
-    project.get_operation(dependency.downstream)
-    if dependency.upstream == dependency.downstream:
+    upstream_tree = set(_subtree(project, dependency.upstream))
+    downstream_tree = _subtree(project, dependency.downstream)
+    if upstream_tree.intersection(downstream_tree):
         return True
-    return dependency.upstream in _reachable(
-        _successor_graph(project), dependency.downstream
-    )
+    forward = _successor_graph(project)
+    return any(_reachable(forward, start) & upstream_tree for start in downstream_tree)
 
 
 def _successor_graph(project: Project) -> _Graph:
-    graph: dict[OperationId, list[OperationId]] = {o: [] for o in project.operations}
-    for dependency in project.dependencies:
-        graph[dependency.upstream].append(dependency.downstream)
-    return graph
+    return _expanded_graph(project, lambda d: (d.upstream, d.downstream))
 
 
 def _predecessor_graph(project: Project) -> _Graph:
-    graph: dict[OperationId, list[OperationId]] = {o: [] for o in project.operations}
+    return _expanded_graph(project, lambda d: (d.downstream, d.upstream))
+
+
+def _expanded_graph(
+    project: Project,
+    orient: Callable[[Dependency], tuple[OperationId, OperationId]],
+) -> _Graph:
+    """Graph linking every operation of the source subtree to the target subtree.
+
+    ``orient`` gives the (source, target) of each dependency. Neighbours
+    follow dependency insertion order, then subtree order, without
+    duplicates.
+    """
+    subtrees = {o: _subtree(project, o) for o in project.operations}
+    graph: dict[OperationId, dict[OperationId, None]] = {
+        o: {} for o in project.operations
+    }
     for dependency in project.dependencies:
-        graph[dependency.downstream].append(dependency.upstream)
-    return graph
+        source, target = orient(dependency)
+        for node in subtrees[source]:
+            graph[node].update(dict.fromkeys(subtrees[target]))
+    return {o: tuple(neighbours) for o, neighbours in graph.items()}
+
+
+def _subtree(project: Project, operation_id: OperationId) -> tuple[OperationId, ...]:
+    """The operation followed by its descendants (in insertion order)."""
+    return (operation_id, *project.descendants_of(operation_id))
+
+
+def _family(project: Project, operation_id: OperationId) -> set[OperationId]:
+    """The operation with its ancestors and descendants."""
+    return {
+        operation_id,
+        *project.ancestors_of(operation_id),
+        *project.descendants_of(operation_id),
+    }
 
 
 def _reachable(graph: _Graph, start: OperationId) -> set[OperationId]:

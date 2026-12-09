@@ -10,7 +10,8 @@ from baby_plm.domain import Dependency, Operation, OperationId, Position, Projec
 class Snapshot:
     """Project content, including the insertion order of operations and dependencies.
 
-    Positions are compared as a mapping: their order carries no meaning.
+    Positions and parents are compared as mappings: their order carries no
+    meaning (children are ordered by the operations' insertion order).
     """
 
     name: str
@@ -18,6 +19,7 @@ class Snapshot:
     operations: tuple[tuple[OperationId, Operation], ...]
     dependencies: tuple[Dependency, ...]
     positions: dict[OperationId, Position]
+    parents: dict[OperationId, OperationId | None]
 
 
 def snapshot(project: Project) -> Snapshot:
@@ -28,4 +30,5 @@ def snapshot(project: Project) -> Snapshot:
         operations=tuple(project.operations.items()),
         dependencies=project.dependencies,
         positions=dict(project.positions),
+        parents={o: project.parent_of(o) for o in project.operations},
     )

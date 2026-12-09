@@ -5,6 +5,8 @@ from datetime import timedelta
 from typing import NewType
 from uuid import UUID, uuid4
 
+from baby_plm.domain.duration_mode import DurationMode
+
 OperationId = NewType("OperationId", UUID)
 ImageRef = NewType("ImageRef", str)
 """Reference to an image stored with the project (resolved by persistence)."""
@@ -29,6 +31,7 @@ class Operation:
     estimated_duration: timedelta | None = None
     resource: str = ""
     images: tuple[ImageRef, ...] = ()
+    duration_mode: DurationMode = DurationMode.MANUAL
 
     def __post_init__(self) -> None:
         if self.estimated_duration is not None and self.estimated_duration < timedelta(
