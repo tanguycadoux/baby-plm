@@ -12,6 +12,7 @@ from baby_plm.persistence import ProjectFileError
 from baby_plm.ui import strings
 from baby_plm.ui.node_editor import NodeScene, NodeView
 from baby_plm.ui.node_editor.scene import GROUP_SHORTCUT, UNGROUP_SHORTCUT
+from baby_plm.ui.operation_types_dialog import OperationTypesDialog
 from baby_plm.ui.prompts import Prompts, QtPrompts, SaveChoice
 
 DEFAULT_SIZE = (1280, 800)
@@ -78,6 +79,12 @@ class MainWindow(QMainWindow):
             return False
         return self._try_save(lambda: self._document.save_as(path))
 
+    # Project actions
+
+    def edit_operation_types(self) -> None:
+        """Open the operation types dialog; its changes go to the undo stack."""
+        OperationTypesDialog(self._document.undo_stack, self).exec()
+
     # Qt events
 
     @override
@@ -111,6 +118,8 @@ class MainWindow(QMainWindow):
         self.redo_action.triggered.connect(lambda: self._document.undo_stack.redo())
         self._create_editing_actions()
         self._create_view_actions()
+        self.operation_types_action = QAction(strings.ACTION_OPERATION_TYPES, self)
+        self.operation_types_action.triggered.connect(self.edit_operation_types)
 
     def _create_editing_actions(self) -> None:
         """Actions on the node editor, active while it has the focus."""
@@ -174,6 +183,8 @@ class MainWindow(QMainWindow):
         edit_menu.addActions([self.new_operation_action, self.delete_action])
         edit_menu.addSeparator()
         edit_menu.addActions([self.group_action, self.ungroup_action])
+        project_menu = self._menu(strings.MENU_PROJECT)
+        project_menu.addAction(self.operation_types_action)
         view_menu = self._menu(strings.MENU_VIEW)
         view_menu.addActions([self.zoom_in_action, self.zoom_out_action])
         view_menu.addSeparator()

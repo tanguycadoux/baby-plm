@@ -4,13 +4,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence
+from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
 from baby_plm.app import AddOperation, Document
 from baby_plm.domain import Operation
 from baby_plm.ui.main_window import MainWindow
+from baby_plm.ui.operation_types_dialog import OperationTypesDialog
 from baby_plm.ui.prompts import SaveChoice
 
 
@@ -365,3 +367,28 @@ def test_group_actions_are_in_the_edit_menu(window: MainWindow) -> None:
 
     assert window.group_action in actions
     assert window.ungroup_action in actions
+
+
+def test_operation_types_action_is_in_the_project_menu(window: MainWindow) -> None:
+    menu = window.menuBar().actions()[2].menu()
+    assert menu is not None
+    assert menu.title() == "&Projet"  # type: ignore[attr-defined]
+    assert window.operation_types_action in menu.actions()  # type: ignore[attr-defined]
+
+
+def test_operation_types_dialog_edits_the_document(window: MainWindow) -> None:
+    def add_type_and_close() -> None:
+        dialog = QApplication.activeModalWidget()
+        assert isinstance(dialog, OperationTypesDialog)
+        dialog.name_edit.setText("Contrôle")
+        dialog.prefix_edit.setText("CTL")
+        dialog.add_button.click()
+        dialog.accept()
+
+    QTimer.singleShot(0, add_type_and_close)
+    window.operation_types_action.trigger()
+
+    assert [t.prefix for t in window.document.project.custom_operation_types] == ["CTL"]
+    assert window.undo_action.text() == "&Annuler Ajouter le type"
+    window.undo_action.trigger()
+    assert window.document.project.custom_operation_types == ()

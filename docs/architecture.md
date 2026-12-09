@@ -62,6 +62,16 @@ Chaque opération a un **type**, qui donne le préfixe de son code :
 Ces types de base existent dans tous les projets. L'utilisateur peut en créer
 d'autres (nom et préfixe), qui sont enregistrés dans le fichier du projet.
 
+Les types se gèrent dans le dialogue **Projet > Types d'opération…** : les
+types de base y sont listés sans être modifiables ; chaque ajout,
+modification ou suppression d'un type personnalisé est appliqué tout de suite
+et forme une entrée d'historique (annulable depuis la fenêtre principale). Le
+préfixe saisi est mis en majuscules ; un préfixe invalide ou déjà pris, un nom
+vide ou la suppression d'un type encore utilisé sont refusés par le domaine,
+et l'erreur est affichée dans le dialogue. Le type des opérations
+sélectionnées se change par le sous-menu **Type** du menu contextuel de la vue
+nodale (une seule entrée d'historique).
+
 ### Groupes
 
 - Une opération peut être le **groupe parent** d'autres opérations : un groupe
