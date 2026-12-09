@@ -4,6 +4,7 @@ APP_NAME = "baby-plm"
 
 MENU_FILE = "&Fichier"
 MENU_EDIT = "&Édition"
+MENU_VIEW = "&Affichage"
 
 ACTION_NEW = "&Nouveau"
 ACTION_OPEN = "&Ouvrir…"
@@ -12,6 +13,10 @@ ACTION_SAVE_AS = "Enregistrer &sous…"
 ACTION_QUIT = "&Quitter"
 ACTION_UNDO = "&Annuler"
 ACTION_REDO = "&Rétablir"
+ACTION_ZOOM_IN = "Zoom &avant"
+ACTION_ZOOM_OUT = "Zoom a&rrière"
+ACTION_FIT_ALL = "&Tout afficher"
+ACTION_ACTUAL_SIZE = "Taille &réelle"
 
 FILE_FILTER = "Projets baby-plm (*.bplm)"
 DIALOG_OPEN_TITLE = "Ouvrir un projet"

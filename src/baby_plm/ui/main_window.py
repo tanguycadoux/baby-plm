@@ -1,6 +1,7 @@
 """Application main window: file and edit actions around the document."""
 
 from collections.abc import Callable
+from typing import override
 
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import QMainWindow, QMenu, QWidget
@@ -8,6 +9,7 @@ from PySide6.QtWidgets import QMainWindow, QMenu, QWidget
 from baby_plm.app import Document
 from baby_plm.persistence import ProjectFileError
 from baby_plm.ui import strings
+from baby_plm.ui.node_editor import NodeScene, NodeView
 from baby_plm.ui.prompts import Prompts, QtPrompts, SaveChoice
 
 DEFAULT_SIZE = (1280, 800)
@@ -28,6 +30,9 @@ class MainWindow(QMainWindow):
         self._prompts: Prompts = prompts or QtPrompts(self)
         self._document = Document.new()
         self._unsubscribe: Callable[[], None] = lambda: None
+        self.node_scene = NodeScene(self)
+        self.node_view = NodeView(self.node_scene, self)
+        self.setCentralWidget(self.node_view)
         self._create_actions()
         self._create_menus()
         self._set_document(document or Document.new())
@@ -41,6 +46,8 @@ class MainWindow(QMainWindow):
     def new_document(self) -> None:
         if self._confirm_discard_changes():
             self._set_document(Document.new())
+            self.node_view.reset_zoom()
+            self.node_view.centerOn(0, 0)
 
     def open_document(self) -> None:
         if not self._confirm_discard_changes():
@@ -54,6 +61,7 @@ class MainWindow(QMainWindow):
             self._prompts.show_error(strings.OPEN_ERROR_TITLE, str(error))
             return
         self._set_document(document)
+        self.node_view.fit_all()
 
     def save_document(self) -> bool:
         """Save to the current file, or ask for one; return whether it was saved."""
@@ -70,9 +78,11 @@ class MainWindow(QMainWindow):
 
     # Qt events
 
+    @override
     def closeEvent(self, event: QCloseEvent) -> None:
         if self._confirm_discard_changes():
             self._unsubscribe()
+            self.node_scene.detach()
             event.accept()
         else:
             event.ignore()
@@ -97,8 +107,28 @@ class MainWindow(QMainWindow):
             [QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")]
         )
         self.redo_action.triggered.connect(lambda: self._document.undo_stack.redo())
+        self._create_view_actions()
 
-    def _action(self, text: str, shortcut: QKeySequence.StandardKey) -> QAction:
+    def _create_view_actions(self) -> None:
+        view = self.node_view
+        self.zoom_in_action = self._action(strings.ACTION_ZOOM_IN, StandardKey.ZoomIn)
+        self.zoom_in_action.triggered.connect(view.zoom_in)
+        self.zoom_out_action = self._action(
+            strings.ACTION_ZOOM_OUT, StandardKey.ZoomOut
+        )
+        self.zoom_out_action.triggered.connect(view.zoom_out)
+        self.fit_all_action = self._action(
+            strings.ACTION_FIT_ALL, QKeySequence("Ctrl+0")
+        )
+        self.fit_all_action.triggered.connect(view.fit_all)
+        self.actual_size_action = self._action(
+            strings.ACTION_ACTUAL_SIZE, QKeySequence("Ctrl+1")
+        )
+        self.actual_size_action.triggered.connect(view.reset_zoom)
+
+    def _action(
+        self, text: str, shortcut: QKeySequence | QKeySequence.StandardKey
+    ) -> QAction:
         action = QAction(text, self)
         action.setShortcut(shortcut)
         return action
@@ -112,6 +142,10 @@ class MainWindow(QMainWindow):
         file_menu.addAction(self.quit_action)
         edit_menu = self._menu(strings.MENU_EDIT)
         edit_menu.addActions([self.undo_action, self.redo_action])
+        view_menu = self._menu(strings.MENU_VIEW)
+        view_menu.addActions([self.zoom_in_action, self.zoom_out_action])
+        view_menu.addSeparator()
+        view_menu.addActions([self.fit_all_action, self.actual_size_action])
 
     def _menu(self, title: str) -> QMenu:
         menu = self.menuBar().addMenu(title)
@@ -124,6 +158,7 @@ class MainWindow(QMainWindow):
         self._unsubscribe()
         self._document = document
         self._unsubscribe = document.subscribe(self._refresh)
+        self.node_scene.set_document(document)
         self._refresh()
 
     def _refresh(self) -> None:
