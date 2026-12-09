@@ -1,4 +1,4 @@
-"""Graphics item drawing a dependency as an arrow between two nodes."""
+"""Graphics item drawing dependencies as an arrow between two items."""
 
 import math
 
@@ -8,17 +8,24 @@ from PySide6.QtWidgets import QGraphicsPathItem
 
 from baby_plm.domain import Dependency
 from baby_plm.ui.node_editor import style
-from baby_plm.ui.node_editor.node_item import OperationNode
+from baby_plm.ui.node_editor.operation_item import OperationItem
 
 
 class DependencyEdge(QGraphicsPathItem):
-    """Arrow from the upstream node to the downstream node."""
+    """Arrow from the upstream item to the downstream item.
+
+    An end of a dependency hidden in a collapsed group is shown by that
+    group, so one arrow can stand for several dependencies.
+    """
 
     def __init__(
-        self, dependency: Dependency, source: OperationNode, target: OperationNode
+        self,
+        dependencies: tuple[Dependency, ...],
+        source: OperationItem,
+        target: OperationItem,
     ) -> None:
         super().__init__()
-        self.dependency = dependency
+        self.dependencies = dependencies
         self.source = source
         self.target = target
         self.setPen(QPen(style.EDGE_COLOR, 1.5))
@@ -34,7 +41,7 @@ class DependencyEdge(QGraphicsPathItem):
         self.target.detach_edge(self)
 
     def adjust(self) -> None:
-        """Redraw the arrow after a node moved."""
+        """Redraw the arrow after an item moved or resized."""
         line = QLineF(self.source.center(), self.target.center())
         start = border_point(self.source.scene_rect(), line)
         end = border_point(self.target.scene_rect(), QLineF(line.p2(), line.p1()))

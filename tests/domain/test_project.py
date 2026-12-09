@@ -227,6 +227,22 @@ def test_add_operation_at_index(project: Project) -> None:
     assert list(project.operations) == [cut.id, weld.id, paint.id]
 
 
+def test_reorder_operation(project: Project) -> None:
+    cut, weld, paint = add(project, "Cut"), add(project, "Weld"), add(project, "Paint")
+
+    previous = project.reorder_operation(cut.id, 2)
+
+    assert previous == 0
+    assert list(project.operations) == [weld.id, paint.id, cut.id]
+    project.reorder_operation(cut.id, previous)
+    assert list(project.operations) == [cut.id, weld.id, paint.id]
+
+
+def test_reorder_unknown_operation_is_rejected(project: Project) -> None:
+    with pytest.raises(UnknownOperationError):
+        project.reorder_operation(Operation("X").id, 0)
+
+
 def test_remove_dependency_returns_its_index(project: Project) -> None:
     cut = add(project, "Cut")
     weld = add(project, "Weld")

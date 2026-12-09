@@ -91,19 +91,47 @@ d'autres (nom et préfixe), qui sont enregistrés dans le fichier du projet.
 - La **détection des cycles** se fait sur le graphe déplié : une dépendance
   vers un groupe compte comme une dépendance vers chacun de ses descendants.
 - Grouper (Ctrl+G) crée un groupe autour des opérations sélectionnées, qui
-  doivent avoir le même parent. Dégrouper (Ctrl+Maj+G) supprime le groupe et
-  remonte ses enfants d'un niveau. Les deux sont annulables.
+  doivent avoir le même parent (celles qui sont contenues dans une autre
+  opération sélectionnée sont ignorées : elles suivent leur groupe).
+  Dégrouper (Ctrl+Maj+G) sort les opérations sélectionnées de leur groupe.
+  Dissoudre un groupe (menu contextuel) le supprime et remonte tous ses
+  enfants d'un niveau. Les trois sont annulables.
 - **Grouper** crée un groupe de type Assemblage, libellé « Nouveau groupe »,
   qui prend la place des opérations groupées : il est placé dans leur parent,
   au rang de la première d'entre elles dans l'ordre des opérations, et
   positionné au coin supérieur gauche de leurs positions. Les dépendances ne
   changent pas.
-- **Dégrouper** transfère les dépendances du groupe à ses enfants, sans
+- **Dégrouper** (« Sortir du groupe ») agit sur des opérations d'un même
+  groupe, avec la même règle d'imbrication que Grouper. Elles remontent d'un
+  niveau, dans le parent du groupe, et se placent juste après lui dans
+  l'ordre des opérations, en gardant leur ordre. Les dépendances ne changent
+  pas. Le groupe garde ses autres enfants ; s'il n'en a plus, il reste une
+  opération ordinaire, avec ses propres données. Dans la vue nodale, les
+  opérations sorties sont posées à droite du cadre du groupe, empilées,
+  dans la même entrée d'historique.
+- **Dissoudre** transfère les dépendances du groupe à ses enfants, sans
   créer de doublon : un prédécesseur du groupe précède chaque enfant sans
   prédécesseur dans le groupe, et chaque enfant sans successeur dans le
   groupe précède les successeurs du groupe. Une dépendance entre les
   descendants de deux enfants compte comme une dépendance entre ces enfants.
   Le graphe déplié garde ainsi le même ordre de fabrication.
+- **Affichage dans la vue nodale** :
+  - un groupe **déplié** est un cadre (barre de titre et bouton « − ») qui
+    entoure ses enfants. Sa taille est calculée à partir d'eux, elle n'est
+    pas enregistrée. Déplacer le cadre déplace tout son contenu, ainsi que
+    la position du groupe, en une seule entrée d'historique ;
+  - un groupe **replié** est un nœud empilé, avec le nombre d'opérations
+    qu'il contient à tous les niveaux et un bouton « + ». Le replier le
+    place à l'endroit du cadre ; le déplacer déplace aussi son contenu
+    caché, qui se retrouve à côté de lui quand on le déplie ;
+  - replier ou déplier (bouton « − » / « + » ou menu contextuel) est
+    annulable et marque le projet comme modifié : l'état est enregistré
+    avec lui. Le double-clic est réservé à la future fiche d'opération ;
+  - une flèche relie les éléments **visibles** qui représentent ses
+    extrémités : l'opération elle-même, ou le groupe replié le plus
+    extérieur qui la cache. Une flèche dont les deux extrémités sont
+    cachées dans le même groupe n'est pas tracée, et plusieurs
+    dépendances entre les mêmes éléments visibles n'en font qu'une.
 
 ### Codes automatiques
 

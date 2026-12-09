@@ -7,11 +7,16 @@ from baby_plm.app import (
     AddOperation,
     GroupingError,
     UndoStack,
+    can_group_operations,
+    can_ungroup_operation,
+    can_ungroup_operations,
     create_operation,
     group_operations,
     move_operations,
     remove_operations,
+    set_group_collapsed,
     ungroup_operation,
+    ungroup_operations,
 )
 from baby_plm.domain import (
     ASSEMBLY,
@@ -222,7 +227,7 @@ def test_ungroup_lifts_children_and_transfers_dependencies() -> None:
         Dependency(c.id, PAINT.id),
     }
     assert len(project.dependencies) == 5
-    assert stack.undo_text == "Dégrouper"
+    assert stack.undo_text == "Dissoudre le groupe"
     after = snapshot(project)
     stack.undo()
     assert snapshot(project) == before
@@ -282,3 +287,171 @@ def test_group_then_ungroup_restores_the_project(stack: UndoStack) -> None:
     ungroup_operation(stack, group.id)
 
     assert snapshot(stack.project) == before
+
+
+def test_group_skips_operations_nested_in_grouped_ones(stack: UndoStack) -> None:
+    inner = group_operations(stack, [CUT.id, WELD.id])
+
+    outer = group_operations(stack, [inner.id, CUT.id, PAINT.id])
+
+    project = stack.project
+    assert project.children_of(outer.id) == (inner.id, PAINT.id)
+    assert project.children_of(inner.id) == (CUT.id, WELD.id)
+
+
+def test_can_group_operations(stack: UndoStack) -> None:
+    project = stack.project
+    group = group_operations(stack, [CUT.id, WELD.id])
+
+    assert can_group_operations(project, [CUT.id, WELD.id])
+    assert can_group_operations(project, [group.id, CUT.id, PAINT.id])
+    assert not can_group_operations(project, [])
+    assert not can_group_operations(project, [CUT.id, PAINT.id])
+    assert not can_group_operations(project, [Operation("Unknown").id])
+
+
+def test_can_ungroup_operation(stack: UndoStack) -> None:
+    group = group_operations(stack, [CUT.id, WELD.id])
+
+    assert can_ungroup_operation(stack.project, group.id)
+    assert not can_ungroup_operation(stack.project, CUT.id)
+    assert not can_ungroup_operation(stack.project, Operation("Unknown").id)
+
+
+# Collapse
+
+
+def test_collapse_group_places_its_node(stack: UndoStack) -> None:
+    group = group_operations(stack, [CUT.id, WELD.id])
+    before = snapshot(stack.project)
+
+    set_group_collapsed(stack, group.id, True, Position(-20, -40))
+
+    project = stack.project
+    assert project.is_collapsed(group.id)
+    assert project.positions[group.id] == Position(-20, -40)
+    assert project.positions[CUT.id] == Position(0, 0)
+    assert stack.undo_text == "Replier le groupe"
+    stack.undo()
+    assert snapshot(project) == before
+
+
+def test_expand_group(stack: UndoStack) -> None:
+    group = group_operations(stack, [CUT.id, WELD.id])
+    set_group_collapsed(stack, group.id, True)
+    before = snapshot(stack.project)
+
+    set_group_collapsed(stack, group.id, False, Position(500, 500))
+
+    assert not stack.project.is_collapsed(group.id)
+    assert stack.project.positions[group.id] == Position(0, 0)
+    assert stack.undo_text == "Déplier le groupe"
+    stack.undo()
+    assert snapshot(stack.project) == before
+
+
+def test_collapse_in_current_state_records_nothing(stack: UndoStack) -> None:
+    group = group_operations(stack, [CUT.id, WELD.id])
+    stack.set_clean()
+
+    set_group_collapsed(stack, group.id, False)
+
+    assert stack.is_clean
+
+
+def test_collapse_rejects_an_operation_without_children(stack: UndoStack) -> None:
+    with pytest.raises(GroupingError):
+        set_group_collapsed(stack, CUT.id, True)
+
+    assert stack.is_clean
+
+
+# Take out of a group
+
+
+def test_ungroup_operations_lifts_them_after_their_group(stack: UndoStack) -> None:
+    group = group_operations(stack, [CUT.id, WELD.id])
+    before = snapshot(stack.project)
+
+    ungroup_operations(stack, [CUT.id])
+
+    project = stack.project
+    assert project.parent_of(CUT.id) is None
+    assert project.children_of(group.id) == (WELD.id,)
+    assert list(project.operations) == [group.id, CUT.id, WELD.id, PAINT.id]
+    assert project.dependencies == before.dependencies
+    assert stack.undo_text == "Sortir du groupe"
+    after = snapshot(project)
+    stack.undo()
+    assert snapshot(project) == before
+    stack.redo()
+    assert snapshot(project) == after
+
+
+def test_ungroup_operations_keeps_their_order(stack: UndoStack) -> None:
+    group = group_operations(stack, [CUT.id, WELD.id, PAINT.id])
+
+    ungroup_operations(stack, [PAINT.id, CUT.id])
+
+    order = list(stack.project.operations)
+    assert order == [group.id, CUT.id, PAINT.id, WELD.id]
+    assert stack.project.children_of(group.id) == (WELD.id,)
+
+
+def test_ungroup_every_child_keeps_the_group(stack: UndoStack) -> None:
+    group = group_operations(stack, [CUT.id, WELD.id])
+
+    ungroup_operations(stack, [CUT.id, WELD.id])
+
+    project = stack.project
+    assert group.id in project.operations
+    assert not project.is_group(group.id)
+    assert project.children_of(None) == (group.id, CUT.id, WELD.id, PAINT.id)
+
+
+def test_ungroup_operations_go_to_the_parent_of_their_group(stack: UndoStack) -> None:
+    outer = group_operations(stack, [CUT.id, WELD.id, PAINT.id])
+    inner = group_operations(stack, [WELD.id, PAINT.id])
+
+    ungroup_operations(stack, [PAINT.id])
+
+    project = stack.project
+    assert project.children_of(outer.id) == (CUT.id, inner.id, PAINT.id)
+    assert project.children_of(inner.id) == (WELD.id,)
+
+
+def test_ungroup_skips_operations_nested_in_selected_ones(stack: UndoStack) -> None:
+    outer = group_operations(stack, [CUT.id, WELD.id, PAINT.id])
+    inner = group_operations(stack, [WELD.id, PAINT.id])
+
+    ungroup_operations(stack, [PAINT.id, inner.id])
+
+    project = stack.project
+    assert project.parent_of(inner.id) is None
+    assert project.children_of(outer.id) == (CUT.id,)
+    assert project.children_of(inner.id) == (WELD.id, PAINT.id)
+
+
+def test_ungroup_operations_moves_them_in_the_same_entry(stack: UndoStack) -> None:
+    group_operations(stack, [CUT.id, WELD.id])
+    before = snapshot(stack.project)
+
+    ungroup_operations(stack, [CUT.id], {CUT.id: Position(500, 300)})
+
+    assert stack.project.positions[CUT.id] == Position(500, 300)
+    stack.undo()
+    assert snapshot(stack.project) == before
+
+
+def test_ungroup_operations_rejects_invalid_selections(stack: UndoStack) -> None:
+    group = group_operations(stack, [CUT.id, WELD.id])
+    stack.set_clean()
+
+    for selection in ([], [PAINT.id], [CUT.id, PAINT.id], [group.id]):
+        assert not can_ungroup_operations(stack.project, selection)
+        with pytest.raises(GroupingError):
+            ungroup_operations(stack, selection)
+
+    assert stack.is_clean
+    assert can_ungroup_operations(stack.project, [CUT.id, WELD.id])
+    assert not can_ungroup_operations(stack.project, [Operation("Unknown").id])
