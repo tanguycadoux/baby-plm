@@ -3,7 +3,16 @@
 from pathlib import Path
 from typing import override
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QMimeData, QSize, Qt, Signal
+from PySide6.QtCore import (
+    QBuffer,
+    QByteArray,
+    QIODevice,
+    QMimeData,
+    QSize,
+    Qt,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import (
     QAction,
     QClipboard,
@@ -98,21 +107,21 @@ class ImageList(QListWidget):
 
     @override
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
-        if _may_hold_images(event.mimeData()):
+        if _may_be_dropped(event.mimeData()):
             event.acceptProposedAction()
         else:
             event.ignore()
 
     @override
     def dragMoveEvent(self, event: QDragMoveEvent) -> None:
-        if _may_hold_images(event.mimeData()):
+        if _may_be_dropped(event.mimeData()):
             event.acceptProposedAction()
         else:
             event.ignore()
 
     @override
     def dropEvent(self, event: QDropEvent) -> None:
-        if _may_hold_images(event.mimeData()):
+        if _may_be_dropped(event.mimeData()):
             event.acceptProposedAction()
             self.mime_dropped.emit(event.mimeData())
         else:
@@ -245,7 +254,7 @@ class OperationImagesWidget(QWidget):
     # Adding
 
     def _add_from_mime(self, mime: QMimeData) -> None:
-        paths = [Path(u.toLocalFile()) for u in mime.urls() if u.isLocalFile()]
+        paths = _local_paths(mime)
         if paths:
             self._add_files(paths)
         elif mime.hasImage():
@@ -439,8 +448,41 @@ def _thumbnail_size() -> QSize:
     return QSize(THUMBNAIL_SIZE, THUMBNAIL_SIZE)
 
 
+def _local_paths(mime: QMimeData) -> list[Path]:
+    """Local files named by the mime data.
+
+    Some platforms (Wayland) hand over the file list as raw ``text/uri-list``
+    or plain text only, so ``urls()`` can be empty: parse those formats too.
+    """
+    urls = [u for u in mime.urls() if u.isLocalFile()]
+    if not urls:
+        raw = ""
+        if mime.hasFormat("text/uri-list"):
+            raw = bytes(mime.data("text/uri-list").data()).decode("utf-8", "replace")
+        elif mime.hasText():
+            raw = mime.text()
+        urls = [
+            url
+            for line in raw.splitlines()
+            if line.strip() and not line.startswith("#")
+            for url in [QUrl(line.strip())]
+            if url.isLocalFile()
+        ]
+    return [Path(u.toLocalFile()) for u in urls]
+
+
 def _may_hold_images(mime: QMimeData) -> bool:
-    return mime.hasImage() or any(u.isLocalFile() for u in mime.urls())
+    return mime.hasImage() or bool(_local_paths(mime))
+
+
+def _may_be_dropped(mime: QMimeData) -> bool:
+    """Lenient check for drag events: the content may only be fetched on drop."""
+    return (
+        _may_hold_images(mime)
+        or mime.hasUrls()
+        or mime.hasFormat("text/uri-list")
+        or mime.hasText()
+    )
 
 
 def _png_bytes(image: QImage) -> bytes | None:

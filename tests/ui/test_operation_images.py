@@ -270,6 +270,35 @@ def test_drop_image_files_reaches_the_list_through_its_viewport(
     assert cut_images(document) == (image_ref(png(6)),)
 
 
+def test_drop_file_paths_given_as_plain_text(
+    images: OperationImagesWidget, document: Document, tmp_path: Path
+) -> None:
+    uri = QUrl.fromLocalFile(str(write_png(tmp_path, "c.png", 7))).toString()
+    mime = QMimeData()
+    mime.setText(f"{uri}\n")
+    viewport = images.list.viewport()
+    enter = QDragEnterEvent(
+        QPoint(10, 10),
+        Qt.DropAction.CopyAction,
+        mime,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    QApplication.sendEvent(viewport, enter)
+    assert enter.isAccepted()
+
+    drop = QDropEvent(
+        QPointF(10, 10),
+        Qt.DropAction.CopyAction,
+        mime,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    QApplication.sendEvent(viewport, drop)
+
+    assert cut_images(document) == (image_ref(png(7)),)
+
+
 # Removing
 
 
