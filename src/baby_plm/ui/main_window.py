@@ -41,7 +41,9 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.node_view)
         self.operation_tree = OperationTreeDock(self.node_scene, self)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.operation_tree)
-        self.operation_details = OperationDetailsDock(self.node_scene, self)
+        self.operation_details = OperationDetailsDock(
+            self.node_scene, self._prompts, self
+        )
         self.addDockWidget(
             Qt.DockWidgetArea.RightDockWidgetArea, self.operation_details
         )
