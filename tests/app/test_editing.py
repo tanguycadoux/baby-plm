@@ -432,15 +432,13 @@ def test_ungroup_skips_operations_nested_in_selected_ones(stack: UndoStack) -> N
     assert project.children_of(inner.id) == (WELD.id, PAINT.id)
 
 
-def test_ungroup_operations_moves_them_in_the_same_entry(stack: UndoStack) -> None:
+def test_ungroup_operations_keeps_positions(stack: UndoStack) -> None:
     group_operations(stack, [CUT.id, WELD.id])
-    before = snapshot(stack.project)
+    positions = dict(stack.project.positions)
 
-    ungroup_operations(stack, [CUT.id], {CUT.id: Position(500, 300)})
+    ungroup_operations(stack, [CUT.id])
 
-    assert stack.project.positions[CUT.id] == Position(500, 300)
-    stack.undo()
-    assert snapshot(stack.project) == before
+    assert stack.project.positions == positions
 
 
 def test_ungroup_operations_rejects_invalid_selections(stack: UndoStack) -> None:

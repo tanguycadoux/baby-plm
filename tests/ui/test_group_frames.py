@@ -380,43 +380,43 @@ def test_operations_of_different_groups_cannot_be_grouped(
     assert not document.is_modified
 
 
-def test_ungroup_selection_takes_operations_out_of_the_frame(
+def test_ungroup_selection_keeps_the_operation_in_place(
     scene: NodeScene, document: Document, group: OperationId
 ) -> None:
     select(scene, group)
     assert not scene.can_ungroup_selection()  # the group is at top level
     select(scene, CUT.id)
     assert scene.can_ungroup_selection()
-    bounds = scene.frame(group).scene_rect()
+    node = scene.node(CUT.id)
+    before = node.scene_rect()
 
     scene.ungroup_selection()
 
     project = document.project
     assert project.parent_of(CUT.id) is None
     assert project.children_of(group) == (WELD.id,)
-    node = scene.node(CUT.id)
     assert node.parentItem() is None
-    assert node.scene_rect().left() > bounds.right()
-    assert not scene.frame(group).scene_rect().intersects(node.scene_rect())
+    assert node.scene_rect() == before
+    assert not scene.frame(group).scene_rect().contains(before)
     assert scene.selected_operation_ids() == [CUT.id]
     assert document.undo_stack.undo_text == "Sortir du groupe"
 
     document.undo_stack.undo()
     assert node.parentItem() is scene.frame(group)
-    assert node.scenePos() == QPointF(0, 0)
+    assert node.scene_rect() == before
     assert not document.is_modified
 
 
-def test_ungroup_several_operations_stacks_them(
+def test_ungroup_all_children_keeps_their_places(
     scene: NodeScene, document: Document, group: OperationId
 ) -> None:
     select(scene, CUT.id, WELD.id)
+    cut, weld = scene.node(CUT.id).scene_rect(), scene.node(WELD.id).scene_rect()
 
     scene.ungroup_selection()
 
-    cut, weld = scene.node(CUT.id).scene_rect(), scene.node(WELD.id).scene_rect()
-    assert cut.left() == weld.left()
-    assert weld.top() > cut.bottom()
+    assert scene.node(CUT.id).scene_rect() == cut
+    assert scene.node(WELD.id).scene_rect() == weld
     assert scene.frame_count == 0  # the group has no child left
     assert scene.node(group).group_size is None
 
