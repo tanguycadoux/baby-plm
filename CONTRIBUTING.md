@@ -33,6 +33,8 @@
   testée (CI verte et vérification manuelle si l'interface est concernée).
 - Fusion en **squash merge** : un commit par PR sur `main`. Le titre de la PR
   suit donc lui aussi Conventional Commits.
+- La branche est **supprimée après la fusion**, sur GitHub (réglage
+  « Automatically delete head branches ») et en local.
 - Les branches sont petites et ciblées : une fonctionnalité ou un correctif
   par PR.
 
