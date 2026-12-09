@@ -67,8 +67,24 @@ d'autres (nom et préfixe), qui sont enregistrés dans le fichier du projet.
 - Une opération peut être le **groupe parent** d'autres opérations : un groupe
   est une opération à part entière (type, libellé, image, description…) qui en
   contient d'autres. Les groupes s'imbriquent sans limite de profondeur.
-- **Durée d'un groupe** : saisie, ou calculée automatiquement à partir de ses
-  enfants (chemin le plus long de leurs dépendances).
+- **Durée d'un groupe** : saisie, ou calculée automatiquement à partir de son
+  contenu (chemin le plus long de ses dépendances). Le calcul
+  (`scheduling.group_duration`) porte sur les **blocs** du groupe : ses
+  descendants, où chaque sous-groupe en mode calculé est remplacé par son
+  propre contenu, récursivement. Un sous-groupe en mode saisi, ou une
+  opération sans enfant, reste un bloc unique avec sa durée saisie (zéro si
+  elle est absente).
+  - Une dépendance dont une extrémité se trouve dans un sous-groupe en mode
+    saisi compte pour ce bloc. Une dépendance vers ou depuis un sous-groupe
+    en mode calculé vaut pour tous ses blocs.
+  - Les dépendances qui sortent du groupe sont ignorées, comme celles dont les
+    deux extrémités tombent dans le même bloc.
+  - Des liaisons croisées entre deux sous-groupes calculés (A1 → B1 et
+    B2 → A2) restent donc planifiables. Si ces sous-groupes sont en mode
+    saisi, elles forment un cycle entre blocs, qui lève
+    `DependencyCycleError`.
+  - `scheduling.effective_duration` donne la durée retenue pour une
+    opération : calculée pour un groupe en mode calculé, saisie sinon.
 - Les **dépendances** peuvent relier des opérations de niveaux différents. Une
   dépendance vers ou depuis un groupe vaut pour tout son contenu. Une
   dépendance entre un groupe et l'un de ses descendants est interdite.
