@@ -1,13 +1,16 @@
-"""Concrete commands editing operations, dependencies and layout."""
+"""Concrete commands editing operations, dependencies, layout and operation types."""
 
 from baby_plm.app.command import Command
 from baby_plm.domain import (
     Dependency,
     Operation,
     OperationId,
+    OperationType,
+    OperationTypeId,
     Position,
     Project,
     RemovedOperation,
+    RemovedOperationType,
 )
 
 
@@ -119,3 +122,55 @@ class RemoveDependency(Command):
     def undo(self, project: Project) -> None:
         assert self._index is not None, "undo called before redo"
         project.add_dependency(self._dependency, self._index)
+
+
+# Operation types
+
+
+class AddOperationType(Command):
+    """Add a custom operation type."""
+
+    text = "Ajouter le type"
+
+    def __init__(self, operation_type: OperationType) -> None:
+        self._operation_type = operation_type
+
+    def redo(self, project: Project) -> None:
+        project.add_operation_type(self._operation_type)
+
+    def undo(self, project: Project) -> None:
+        project.remove_operation_type(self._operation_type.id)
+
+
+class UpdateOperationType(Command):
+    """Replace a custom operation type by a new value with the same id."""
+
+    text = "Modifier le type"
+
+    def __init__(self, operation_type: OperationType) -> None:
+        self._new = operation_type
+        self._old: OperationType | None = None
+
+    def redo(self, project: Project) -> None:
+        self._old = project.update_operation_type(self._new)
+
+    def undo(self, project: Project) -> None:
+        assert self._old is not None, "undo called before redo"
+        project.update_operation_type(self._old)
+
+
+class RemoveOperationType(Command):
+    """Remove a custom operation type that no operation uses."""
+
+    text = "Supprimer le type"
+
+    def __init__(self, type_id: OperationTypeId) -> None:
+        self._type_id = type_id
+        self._removed: RemovedOperationType | None = None
+
+    def redo(self, project: Project) -> None:
+        self._removed = project.remove_operation_type(self._type_id)
+
+    def undo(self, project: Project) -> None:
+        assert self._removed is not None, "undo called before redo"
+        project.restore_operation_type(self._removed)
