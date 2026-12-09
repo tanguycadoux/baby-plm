@@ -84,6 +84,7 @@ class ImageList(QListWidget):
         self.setStyleSheet(LIST_STYLE)
         self.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
         self.setAcceptDrops(True)
+        self.viewport().setAcceptDrops(True)
         self.setDragDropMode(QListWidget.DragDropMode.DropOnly)
         self.setMinimumHeight(LIST_HEIGHT)
 
