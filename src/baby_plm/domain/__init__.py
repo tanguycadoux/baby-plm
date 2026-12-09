@@ -44,14 +44,30 @@ from baby_plm.domain.validation import (
     validate,
     would_create_cycle,
 )
+from baby_plm.domain.work_time import (
+    DAYS_PER_MONTH,
+    DAYS_PER_WEEK,
+    HOURS_PER_DAY,
+    WORK_DAY,
+    WORK_HOUR,
+    WORK_MONTH,
+    WORK_WEEK,
+)
 
 __all__ = [
     "ASSEMBLY",
     "BUILT_IN_OPERATION_TYPES",
+    "DAYS_PER_MONTH",
+    "DAYS_PER_WEEK",
     "DEFAULT_OPERATION_TYPE_ID",
     "FABRICATION",
+    "HOURS_PER_DAY",
     "LOGISTICS",
     "PREFIX_MAX_LENGTH",
+    "WORK_DAY",
+    "WORK_HOUR",
+    "WORK_MONTH",
+    "WORK_WEEK",
     "AncestorDependencyError",
     "BuiltInOperationTypeError",
     "CycleWarning",
