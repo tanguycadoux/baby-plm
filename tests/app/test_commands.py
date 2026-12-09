@@ -231,3 +231,23 @@ def test_other_commands_do_not_merge() -> None:
 )
 def test_texts(command: Command, text: str) -> None:
     assert command.text == text
+
+
+# Groups
+
+
+def test_remove_nested_group_restores_the_subtree(project: Project) -> None:
+    """Frame contains Weld (moved in) and Sub, which contains Drill."""
+    frame, sub, drill = Operation("Frame"), Operation("Sub"), Operation("Drill")
+    project.add_operation(frame, Position(0, 100))
+    project.add_operation(sub, parent=frame.id)
+    project.add_operation(drill, Position(50, 100), parent=sub.id)
+    project.set_parent(WELD.id, frame.id)
+    project.add_dependency(Dependency(drill.id, PAINT.id))
+    project.add_dependency(Dependency(CUT.id, sub.id))
+    command = RemoveOperation(frame.id)
+
+    assert_round_trip(project, command)
+    command.redo(project)
+    assert list(project.operations) == [CUT.id, PAINT.id]
+    assert project.dependencies == ()

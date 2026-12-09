@@ -76,3 +76,17 @@ def test_move_one_operation(stack: UndoStack) -> None:
     move_operations(stack, {CUT.id: Position(1, 1)})
 
     assert stack.undo_text == "Déplacer l'opération"
+
+
+def test_remove_group_with_its_selected_content(stack: UndoStack) -> None:
+    frame = Operation("Frame")
+    stack.project.add_operation(frame)
+    stack.project.set_parent(WELD.id, frame.id)
+    before = snapshot(stack.project)
+
+    remove_operations(stack, [WELD.id, frame.id])
+
+    assert list(stack.project.operations) == [CUT.id, PAINT.id]
+    assert stack.undo_text == "Supprimer l'opération"
+    stack.undo()
+    assert snapshot(stack.project) == before

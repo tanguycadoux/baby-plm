@@ -1,13 +1,16 @@
 """Pure business model: no Qt, no I/O."""
 
 from baby_plm.domain.dependency import Dependency
+from baby_plm.domain.duration_mode import DurationMode
 from baby_plm.domain.errors import (
+    AncestorDependencyError,
     BuiltInOperationTypeError,
     DomainError,
     DuplicateDependencyError,
     DuplicateOperationError,
     DuplicateOperationTypeError,
     DuplicatePrefixError,
+    HierarchyCycleError,
     InvalidOperationTypeNameError,
     InvalidPrefixError,
     OperationTypeInUseError,
@@ -31,7 +34,7 @@ from baby_plm.domain.operation_type import (
     is_built_in_operation_type,
     new_operation_type_id,
 )
-from baby_plm.domain.project import Project, RemovedOperation
+from baby_plm.domain.project import Project, RemovedNode, RemovedOperation
 from baby_plm.domain.validation import (
     CycleWarning,
     GraphWarning,
@@ -49,6 +52,7 @@ __all__ = [
     "FABRICATION",
     "LOGISTICS",
     "PREFIX_MAX_LENGTH",
+    "AncestorDependencyError",
     "BuiltInOperationTypeError",
     "CycleWarning",
     "Dependency",
@@ -57,7 +61,9 @@ __all__ = [
     "DuplicateOperationError",
     "DuplicateOperationTypeError",
     "DuplicatePrefixError",
+    "DurationMode",
     "GraphWarning",
+    "HierarchyCycleError",
     "ImageRef",
     "InvalidOperationTypeNameError",
     "InvalidPrefixError",
@@ -69,6 +75,7 @@ __all__ = [
     "OperationTypeInUseError",
     "Position",
     "Project",
+    "RemovedNode",
     "RemovedOperation",
     "RemovedOperationType",
     "SelfDependencyError",

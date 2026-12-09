@@ -7,17 +7,20 @@ from types import MappingProxyType
 
 from baby_plm.domain.dependency import Dependency
 from baby_plm.domain.errors import (
+    AncestorDependencyError,
     BuiltInOperationTypeError,
     DuplicateDependencyError,
     DuplicateOperationError,
     DuplicateOperationTypeError,
     DuplicatePrefixError,
+    HierarchyCycleError,
     OperationTypeInUseError,
     SelfDependencyError,
     UnknownDependencyError,
     UnknownOperationError,
     UnknownOperationTypeError,
 )
+from baby_plm.domain.hierarchy import Hierarchy
 from baby_plm.domain.layout import Position
 from baby_plm.domain.operation import Operation, OperationId
 from baby_plm.domain.operation_type import (
@@ -30,8 +33,24 @@ from baby_plm.domain.operation_type import (
 
 
 @dataclass(frozen=True, slots=True)
+class RemovedNode:
+    """One operation removed with a subtree, with its place in the project."""
+
+    operation: Operation
+    index: int
+    """Position of the operation in the insertion order."""
+    position: Position | None
+    parent: OperationId | None
+
+
+@dataclass(frozen=True, slots=True)
 class RemovedOperation:
-    """Everything removed along with an operation, to be able to restore it."""
+    """Everything removed along with an operation, to be able to restore it.
+
+    Removing a group removes its whole subtree: ``descendants`` holds the
+    removed descendants and ``dependencies`` every dependency involving
+    the subtree.
+    """
 
     operation: Operation
     index: int
@@ -40,6 +59,15 @@ class RemovedOperation:
     dependency_indices: tuple[int, ...]
     """Position of each removed dependency in the insertion order, ascending."""
     position: Position | None
+    parent: OperationId | None
+    descendants: tuple[RemovedNode, ...]
+    """Removed descendants, in insertion order."""
+
+    @property
+    def nodes(self) -> tuple[RemovedNode, ...]:
+        """The removed operation and its descendants, in insertion order."""
+        root = RemovedNode(self.operation, self.index, self.position, self.parent)
+        return tuple(sorted((root, *self.descendants), key=lambda n: n.index))
 
 
 class Project:
@@ -48,6 +76,8 @@ class Project:
     The project guarantees referential integrity: dependencies and
     positions always refer to operations of the project, an operation
     never depends on itself and a dependency exists at most once.
+    Operations nest into groups: an operation is never its own ancestor
+    and no dependency links an operation to one of its ancestors.
     Graph-level rules (cycles, isolated operations) are checked by the
     validation module.
     """
@@ -58,6 +88,7 @@ class Project:
         self._operations: dict[OperationId, Operation] = {}
         self._dependencies: dict[Dependency, None] = {}  # ordered set
         self._positions: dict[OperationId, Position] = {}
+        self._hierarchy = Hierarchy()
         self._operation_types: dict[OperationTypeId, OperationType] = {
             t.id: t for t in BUILT_IN_OPERATION_TYPES
         }
@@ -79,18 +110,23 @@ class Project:
         operation: Operation,
         position: Position | None = None,
         index: int | None = None,
+        parent: OperationId | None = None,
     ) -> None:
         """Add a new operation, optionally placed in the node view.
 
         The operation is appended, or inserted at ``index`` in the
-        insertion order (used to undo a removal exactly).
+        insertion order (used to undo a removal exactly). It is nested in
+        ``parent`` if given, else added at top level.
         """
         if operation.id in self._operations:
             raise DuplicateOperationError(operation.id)
+        if parent is not None:
+            self._require_operation(parent)
         self._require_operation_type(operation.type_id)
         _insert(self._operations, operation.id, operation, index)
         if position is not None:
             self._positions[operation.id] = position
+        self._hierarchy.set_parent(operation.id, parent)
 
     def update_operation(self, operation: Operation) -> Operation:
         """Replace the operation with the same id and return the previous one."""
@@ -100,27 +136,43 @@ class Project:
         return previous
 
     def remove_operation(self, operation_id: OperationId) -> RemovedOperation:
-        """Remove the operation with its dependencies and position."""
-        operation = self.get_operation(operation_id)
-        index = list(self._operations).index(operation_id)
+        """Remove the operation and its descendants.
+
+        Their dependencies and positions are removed too.
+        """
+        self._require_operation(operation_id)
+        subtree = {operation_id, *self.descendants_of(operation_id)}
         indexed = [
-            (i, d) for i, d in enumerate(self._dependencies) if d.involves(operation_id)
+            (i, d)
+            for i, d in enumerate(self._dependencies)
+            if d.upstream in subtree or d.downstream in subtree
         ]
         for _, dependency in indexed:
             del self._dependencies[dependency]
-        del self._operations[operation_id]
-        position = self._positions.pop(operation_id, None)
+        nodes = [
+            self._detach(o, i)
+            for i, o in list(enumerate(self._operations))
+            if o in subtree
+        ]
+        root = next(n for n in nodes if n.operation.id == operation_id)
         return RemovedOperation(
-            operation=operation,
-            index=index,
+            operation=root.operation,
+            index=root.index,
             dependencies=tuple(d for _, d in indexed),
             dependency_indices=tuple(i for i, _ in indexed),
-            position=position,
+            position=root.position,
+            parent=root.parent,
+            descendants=tuple(n for n in nodes if n is not root),
         )
 
     def restore_operation(self, removed: RemovedOperation) -> None:
-        """Put back an operation removed by ``remove_operation``, in place."""
-        self.add_operation(removed.operation, removed.position, removed.index)
+        """Put back a subtree removed by ``remove_operation``, in place."""
+        if removed.parent is not None:
+            self._require_operation(removed.parent)
+        for node in removed.nodes:
+            self.add_operation(node.operation, node.position, node.index)
+        for node in removed.nodes:
+            self._hierarchy.set_parent(node.operation.id, node.parent)
         for index, dependency in zip(
             removed.dependency_indices, removed.dependencies, strict=True
         ):
@@ -143,6 +195,8 @@ class Project:
         self._require_operation(dependency.downstream)
         if dependency.upstream == dependency.downstream:
             raise SelfDependencyError(dependency.upstream)
+        if self._hierarchy.are_nested(dependency.upstream, dependency.downstream):
+            raise AncestorDependencyError(dependency.upstream, dependency.downstream)
         if dependency in self._dependencies:
             raise DuplicateDependencyError(dependency.upstream, dependency.downstream)
         _insert(self._dependencies, dependency, None, index)
@@ -193,6 +247,82 @@ class Project:
         """Remove the node position and return it, if any."""
         self._require_operation(operation_id)
         return self._positions.pop(operation_id, None)
+
+    # Hierarchy (groups)
+
+    def parent_of(self, operation_id: OperationId) -> OperationId | None:
+        """Return the group containing the operation, or None at top level."""
+        self._require_operation(operation_id)
+        return self._hierarchy.parent_of(operation_id)
+
+    def children_of(self, parent_id: OperationId | None) -> tuple[OperationId, ...]:
+        """Direct children of a group (top-level operations for None).
+
+        Children are listed in insertion order.
+        """
+        if parent_id is not None:
+            self._require_operation(parent_id)
+        return tuple(
+            o for o in self._operations if self._hierarchy.parent_of(o) == parent_id
+        )
+
+    def ancestors_of(self, operation_id: OperationId) -> tuple[OperationId, ...]:
+        """Groups containing the operation, nearest first."""
+        self._require_operation(operation_id)
+        return self._hierarchy.ancestors_of(operation_id)
+
+    def descendants_of(self, operation_id: OperationId) -> tuple[OperationId, ...]:
+        """Operations nested at any depth in the operation, in insertion order."""
+        self._require_operation(operation_id)
+        return tuple(
+            o for o in self._operations if self._hierarchy.is_ancestor(operation_id, o)
+        )
+
+    def is_group(self, operation_id: OperationId) -> bool:
+        """Return whether the operation has at least one child."""
+        self._require_operation(operation_id)
+        return self._hierarchy.has_children(operation_id)
+
+    def set_parent(
+        self, operation_id: OperationId, parent_id: OperationId | None
+    ) -> OperationId | None:
+        """Nest the operation in ``parent_id`` (None: top level).
+
+        Return the previous parent. Raise ``HierarchyCycleError`` if the
+        operation would become its own ancestor, and
+        ``AncestorDependencyError`` if a dependency would then link an
+        operation and one of its ancestors.
+        """
+        self._require_operation(operation_id)
+        if parent_id is not None:
+            self._require_operation(parent_id)
+            self._check_can_nest(operation_id, parent_id)
+        return self._hierarchy.set_parent(operation_id, parent_id)
+
+    def _check_can_nest(
+        self, operation_id: OperationId, parent_id: OperationId
+    ) -> None:
+        if parent_id == operation_id or self._hierarchy.is_ancestor(
+            operation_id, parent_id
+        ):
+            raise HierarchyCycleError(operation_id, parent_id)
+        subtree = {operation_id, *self.descendants_of(operation_id)}
+        new_ancestors = {parent_id, *self._hierarchy.ancestors_of(parent_id)}
+        for dependency in self._dependencies:
+            ends = {dependency.upstream, dependency.downstream}
+            if ends & subtree and ends & new_ancestors:
+                raise AncestorDependencyError(
+                    dependency.upstream, dependency.downstream
+                )
+
+    def _detach(self, operation_id: OperationId, index: int) -> RemovedNode:
+        """Remove one operation with its position and parent link."""
+        return RemovedNode(
+            operation=self._operations.pop(operation_id),
+            index=index,
+            position=self._positions.pop(operation_id, None),
+            parent=self._hierarchy.set_parent(operation_id, None),
+        )
 
     # Helpers
 
