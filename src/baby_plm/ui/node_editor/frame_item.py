@@ -23,7 +23,7 @@ class GroupFrame(OperationItem):
         super().__init__(operation)
         self._rect = QRectF(0, 0, style.NODE_WIDTH, style.NODE_HEIGHT)
         self.setZValue(-1)
-        self.place_port()
+        self.place_ports()
 
     def update_geometry(self) -> None:
         """Fit the frame to its child items."""
@@ -32,7 +32,7 @@ class GroupFrame(OperationItem):
             return
         self.prepareGeometryChange()
         self._rect = rect
-        self.place_port()
+        self.place_ports()
         self.adjust_edges()
         self.notify_parent()
 

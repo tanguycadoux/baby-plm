@@ -161,17 +161,28 @@ nodale (une seule entrée d'historique).
 ### Relier et délier à la souris
 
 - Chaque élément de la vue nodale (opération, groupe replié, cadre d'un
-  groupe déplié) porte un **port** : une pastille au milieu de son bord
-  droit. Glisser depuis ce port trace une flèche qui suit la souris ; la
-  relâcher sur un autre élément crée la dépendance « source → cible » (une
-  entrée d'historique). Un port distinct évite tout conflit avec le
-  déplacement des nœuds et la sélection au lasso, et ne dépend d'aucune
-  touche de modification (Alt+glisser est souvent pris par le gestionnaire
-  de fenêtres sous Linux).
+  groupe déplié) porte deux **ports** : une pastille d'**entrée** au milieu
+  de son bord gauche et une pastille de **sortie** au milieu de son bord
+  droit.
+- Une flèche part du port de sortie de l'élément amont et arrive au port
+  d'entrée de l'élément aval (les éléments visibles qui représentent ses
+  extrémités). C'est une courbe de Bézier horizontale : elle quitte la
+  sortie vers la droite et entre dans l'entrée par la gauche, la pointe
+  sur le bord du port ; une liaison « à rebours » (aval à gauche de
+  l'amont) fait une boucle lisible.
+- Glisser depuis un port de **sortie** trace une flèche qui suit la
+  souris ; la relâcher sur un autre élément crée la dépendance « élément
+  glissé → élément visé ». Glisser depuis un port d'**entrée** relie dans
+  l'autre sens : l'élément visé devient le prédécesseur. Une seule entrée
+  d'historique. Des ports distincts évitent tout conflit avec le
+  déplacement des nœuds et la sélection au lasso, sans touche de
+  modification (Alt+glisser est souvent pris par le gestionnaire de
+  fenêtres sous Linux).
 - Pendant le glisser, la cible survolée est entourée en **vert** si la
   liaison est permise, en **rouge** sinon, avec la raison à côté de la
-  souris. Relâcher sur une cible refusée ou dans le vide ne fait rien ;
-  Échap annule. La source elle-même n'est pas entourée.
+  souris ; sur une cible valide, la flèche s'accroche à son port. Relâcher
+  sur une cible refusée ou dans le vide ne fait rien ; Échap annule.
+  L'élément glissé lui-même n'est pas entouré.
 - La règle est dans `app.link_refusal` (sans Qt) : refus d'une opération
   vers elle-même, d'un doublon, d'une liaison entre un groupe et l'un de
   ses descendants, et de tout cycle sur le graphe déplié

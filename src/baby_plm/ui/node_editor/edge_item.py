@@ -1,9 +1,9 @@
-"""Graphics item drawing dependencies as an arrow between two items."""
+"""Graphics items drawing dependencies as arrows between the ports of two items."""
 
 import math
 from typing import override
 
-from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QColor,
     QPainter,
@@ -22,11 +22,55 @@ from PySide6.QtWidgets import (
 
 from baby_plm.domain import Dependency
 from baby_plm.ui.node_editor import style
-from baby_plm.ui.node_editor.operation_item import OperationItem
+from baby_plm.ui.node_editor.operation_item import (
+    LinkPort,
+    OperationItem,
+    PortSide,
+)
+
+MIN_CURVE_OFFSET = 50.0
+"""Smallest horizontal distance from a port to its Bézier control point."""
 
 
-class DependencyEdge(QGraphicsPathItem):
-    """Arrow from the upstream item to the downstream item.
+class ArrowItem(QGraphicsPathItem):
+    """A curve from an output port to an input port, ending with an arrow head.
+
+    ``path()`` is the open curve, which is only stroked; the head is a
+    separate, filled polygon.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._head = QPolygonF()
+
+    @property
+    def head(self) -> QPolygonF:
+        return QPolygonF(self._head)
+
+    def set_ends(self, start: QPointF, end: QPointF) -> None:
+        """Draw the arrow from ``start`` to ``end`` (scene coordinates)."""
+        self.prepareGeometryChange()
+        self._head = arrow_head(end)
+        self.setPath(link_path(start, end))
+
+    def draw(self, painter: QPainter, pen: QPen) -> None:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(self.path())
+        painter.setPen(QPen(pen.color(), 1.0))
+        painter.setBrush(pen.color())
+        painter.drawPolygon(self._head)
+
+    @override
+    def boundingRect(self) -> QRectF:
+        margin = style.EDGE_HIT_WIDTH
+        rect = self.path().boundingRect().united(self._head.boundingRect())
+        return rect.adjusted(-margin, -margin, margin, margin)
+
+
+class DependencyEdge(ArrowItem):
+    """Arrow from the upstream item's output port to the downstream item's input.
 
     An end of a dependency hidden in a collapsed group is shown by that
     group, so one arrow can stand for several dependencies: deleting the
@@ -59,10 +103,9 @@ class DependencyEdge(QGraphicsPathItem):
 
     def adjust(self) -> None:
         """Redraw the arrow after an item moved or resized."""
-        line = QLineF(self.source.center(), self.target.center())
-        start = border_point(self.source.scene_rect(), line)
-        end = border_point(self.target.scene_rect(), QLineF(line.p2(), line.p1()))
-        self.setPath(arrow_path(QLineF(start, end)))
+        self.set_ends(
+            self.source.output_port.scenePos(), self.target.input_port.scenePos()
+        )
 
     # QGraphicsItem
 
@@ -70,11 +113,10 @@ class DependencyEdge(QGraphicsPathItem):
     def shape(self) -> QPainterPath:
         stroker = QPainterPathStroker()
         stroker.setWidth(style.EDGE_HIT_WIDTH)
-        return stroker.createStroke(self.path()) | self.path()
-
-    @override
-    def boundingRect(self) -> QRectF:
-        return self.shape().boundingRect()
+        shape = stroker.createStroke(self.path())
+        head = QPainterPath()
+        head.addPolygon(self.head)
+        return shape.united(head)
 
     @override
     def paint(
@@ -86,22 +128,23 @@ class DependencyEdge(QGraphicsPathItem):
         selected = self.isSelected()
         color = style.EDGE_SELECTED if selected else style.EDGE_COLOR
         width = style.EDGE_SELECTED_WIDTH if selected else style.EDGE_WIDTH
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(color, width))
-        painter.setBrush(color)
-        painter.drawPath(self.path())
+        self.draw(painter, QPen(color, width))
 
 
-class LinkPreview(QGraphicsPathItem):
-    """Arrow following the mouse while a dependency is dragged.
+class LinkPreview(ArrowItem):
+    """Arrow following the mouse while a dependency is dragged from a port.
 
-    Dashed while it points at nothing, green over a valid target and red
-    over an invalid one, with the reason of the refusal next to the mouse.
+    From an output port, the arrow starts at the port; from an input port,
+    it ends there. Dashed while it points at nothing, green over a valid
+    target and red over an invalid one, with the reason of the refusal
+    next to the mouse.
     """
 
-    def __init__(self, source: OperationItem) -> None:
+    def __init__(self, port: LinkPort) -> None:
         super().__init__()
-        self.source = source
+        self.port = port
+        self._color: QColor = style.LINK_PREVIEW
+        self._dashed = True
         self.setZValue(10)
         self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
         self._label = QGraphicsSimpleTextItem(self)
@@ -109,57 +152,66 @@ class LinkPreview(QGraphicsPathItem):
         self._label.setBrush(style.LINK_INVALID)
         self.set_state(None, "")
 
+    @property
+    def owner(self) -> OperationItem:
+        """Item the drag started from."""
+        return self.port.owner
+
     def set_state(self, valid: bool | None, message: str) -> None:
         """Color for no target (None), a valid or an invalid one, and a message."""
         if valid is None:
-            color: QColor = style.LINK_PREVIEW
+            self._color = style.LINK_PREVIEW
         else:
-            color = style.LINK_VALID if valid else style.LINK_INVALID
-        pen = QPen(color, style.EDGE_WIDTH)
-        if valid is None:
-            pen.setStyle(Qt.PenStyle.DashLine)
-        self.setPen(pen)
-        self.setBrush(color)
+            self._color = style.LINK_VALID if valid else style.LINK_INVALID
+        self._dashed = valid is None
         self._label.setText(message)
         self._label.setVisible(bool(message))
+        self.update()
 
-    def follow(self, end: QPointF) -> None:
-        """Draw the arrow from the source's port to ``end`` (scene coordinates)."""
-        start = self.source.port.scenePos()
-        self.setPath(arrow_path(QLineF(start, end)))
-        self._label.setPos(end + QPointF(12, 12))
+    def follow(self, point: QPointF, mouse: QPointF) -> None:
+        """Draw the arrow between the dragged port and ``point``.
+
+        ``point`` is the mouse, or the matching port of a valid target
+        (scene coordinates); the message stays next to the ``mouse``.
+        """
+        anchor = self.port.scenePos()
+        if self.port.side is PortSide.OUTPUT:
+            self.set_ends(anchor, point)
+        else:
+            self.set_ends(point, anchor)
+        self._label.setPos(mouse + QPointF(12, 12))
+
+    @override
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionGraphicsItem,
+        widget: QWidget | None = None,
+    ) -> None:
+        pen = QPen(self._color, style.EDGE_WIDTH)
+        if self._dashed:
+            pen.setStyle(Qt.PenStyle.DashLine)
+        self.draw(painter, pen)
 
 
-def border_point(rect: QRectF, line: QLineF) -> QPointF:
-    """Point where ``line``, starting inside ``rect``, leaves it."""
-    corners = [rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft()]
-    for a, b in zip(corners, corners[1:] + corners[:1], strict=True):
-        kind, point = line.intersects(QLineF(a, b))
-        if kind == QLineF.IntersectionType.BoundedIntersection:
-            return point
-    return line.p1()
+def link_path(start: QPointF, end: QPointF) -> QPainterPath:
+    """Curve from an output port at ``start`` to an input port at ``end``.
 
-
-def arrow_path(line: QLineF) -> QPainterPath:
-    """Path of a line ending with an arrow head at ``line.p2()``."""
-    path = QPainterPath(line.p1())
-    path.lineTo(line.p2())
-    if line.length() > 0:
-        path.addPolygon(_arrow_head(line))
-        path.closeSubpath()
+    A horizontal cubic Bézier curve: it leaves ``start`` to the right and
+    enters ``end`` from the left, so that an arrow going backwards (end
+    left of start) still reads well.
+    """
+    offset = max(MIN_CURVE_OFFSET, abs(end.x() - start.x()) / 2)
+    path = QPainterPath(start)
+    path.cubicTo(start + QPointF(offset, 0), end - QPointF(offset, 0), end)
     return path
 
 
-def _arrow_head(line: QLineF) -> QPolygonF:
-    angle = math.atan2(-line.dy(), line.dx())
-    tip = line.p2()
+def arrow_head(end: QPointF) -> QPolygonF:
+    """Arrow head pointing into the input port at ``end``, tip on the port edge."""
+    tip = end - QPointF(style.PORT_RADIUS, 0)
     spread = math.pi / 7
-    left = tip - QPointF(
-        math.cos(angle + spread) * style.ARROW_SIZE,
-        -math.sin(angle + spread) * style.ARROW_SIZE,
-    )
-    right = tip - QPointF(
-        math.cos(angle - spread) * style.ARROW_SIZE,
-        -math.sin(angle - spread) * style.ARROW_SIZE,
-    )
+    size = style.ARROW_SIZE
+    left = tip - QPointF(math.cos(spread) * size, math.sin(spread) * size)
+    right = tip - QPointF(math.cos(spread) * size, -math.sin(spread) * size)
     return QPolygonF([tip, left, right])

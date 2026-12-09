@@ -3,7 +3,7 @@
 from datetime import timedelta
 
 import pytest
-from PySide6.QtCore import QEvent, QLineF, QPoint, QPointF, QRectF, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication, QMenu
 from pytestqt.qtbot import QtBot
@@ -18,7 +18,6 @@ from baby_plm.app import (
 )
 from baby_plm.domain import ASSEMBLY, Dependency, Operation, Position
 from baby_plm.ui.node_editor import NodeScene, NodeView
-from baby_plm.ui.node_editor.edge_item import border_point
 from baby_plm.ui.node_editor.scene import default_position
 from baby_plm.ui.node_editor.view import MAX_ZOOM, MIN_ZOOM
 
@@ -216,13 +215,6 @@ def send_mouse(
 
 
 # Geometry
-
-
-def test_border_point_is_on_the_rectangle_side() -> None:
-    rect = QRectF(0, 0, 100, 50)
-    point = border_point(rect, QLineF(QPointF(50, 25), QPointF(250, 25)))
-
-    assert point == QPointF(100, 25)
 
 
 # View

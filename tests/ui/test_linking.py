@@ -2,7 +2,7 @@
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QKeyEvent
+from PySide6.QtGui import QKeyEvent, QPainterPath
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
@@ -11,12 +11,18 @@ from baby_plm.app import (
     AddOperation,
     Document,
     group_operations,
+    move_operations,
     set_group_collapsed,
 )
 from baby_plm.domain import Dependency, Operation, OperationId, Position
 from baby_plm.ui.main_window import MainWindow
-from baby_plm.ui.node_editor import NodeScene, NodeView
-from baby_plm.ui.node_editor.operation_item import LinkHighlight, OperationItem
+from baby_plm.ui.node_editor import NodeScene, NodeView, style
+from baby_plm.ui.node_editor.edge_item import arrow_head
+from baby_plm.ui.node_editor.operation_item import (
+    LinkHighlight,
+    OperationItem,
+    PortSide,
+)
 from baby_plm.ui.prompts import SaveChoice
 from tests.ui.test_main_window import FakePrompts
 from tests.ui.test_node_editor import send_mouse
@@ -70,25 +76,37 @@ def view(qtbot: QtBot, scene: NodeScene) -> NodeView:
     return view
 
 
-def port_point(view: NodeView, item: OperationItem) -> QPoint:
-    return view.mapFromScene(item.port.scenePos())
+def port_point(
+    view: NodeView, item: OperationItem, side: PortSide = PortSide.OUTPUT
+) -> QPoint:
+    return view.mapFromScene(item.port(side).scenePos())
 
 
 def center_point(view: NodeView, item: OperationItem) -> QPoint:
     return view.mapFromScene(item.center())
 
 
-def start_link(view: NodeView, source: OperationItem, to: QPoint) -> None:
-    """Press on the source's port and move to ``to``, without releasing."""
+def start_link(
+    view: NodeView,
+    source: OperationItem,
+    to: QPoint,
+    side: PortSide = PortSide.OUTPUT,
+) -> None:
+    """Press on a port of ``source`` and move to ``to``, without releasing."""
     viewport = view.viewport()
-    start = port_point(view, source)
+    start = port_point(view, source, side)
     send_mouse(viewport, Press, start, Left)
-    send_mouse(viewport, Move, start + QPoint(20, 0), Qt.MouseButton.NoButton)
+    send_mouse(viewport, Move, start + QPoint(0, 20), Qt.MouseButton.NoButton)
     send_mouse(viewport, Move, to, Qt.MouseButton.NoButton)
 
 
-def drag_link(view: NodeView, source: OperationItem, to: QPoint) -> None:
-    start_link(view, source, to)
+def drag_link(
+    view: NodeView,
+    source: OperationItem,
+    to: QPoint,
+    side: PortSide = PortSide.OUTPUT,
+) -> None:
+    start_link(view, source, to, side)
     send_mouse(view.viewport(), Release, to, Left)
 
 
@@ -204,6 +222,50 @@ def test_escape_cancels_the_link(
     assert not document.is_modified
 
 
+def test_drag_from_input_port_links_the_other_way(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    saw = Operation("Saw")
+    document.undo_stack.push(AddOperation(saw, Position(-300, 300)))
+
+    drag_link(
+        view,
+        scene.node(DRILL.id),
+        center_point(view, scene.node(saw.id)),
+        PortSide.INPUT,
+    )
+
+    assert document.project.dependencies[-1] == Dependency(saw.id, DRILL.id)
+    assert document.undo_stack.undo_text == "Relier les opérations"
+
+
+def test_reverse_drag_refuses_a_cycle(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    paint = scene.node(PAINT.id)
+
+    # Paint -> Drill would close Drill -> Cut -> Weld -> Paint.
+    start_link(view, scene.node(DRILL.id), center_point(view, paint), PortSide.INPUT)
+
+    assert paint.highlight is LinkHighlight.INVALID
+    send_mouse(view.viewport(), Release, center_point(view, paint), Left)
+    assert not document.is_modified
+
+
+def test_preview_snaps_to_the_input_port_of_a_valid_target(
+    view: NodeView, scene: NodeScene
+) -> None:
+    paint = scene.node(PAINT.id)
+
+    start_link(view, scene.node(DRILL.id), center_point(view, paint))
+
+    preview = scene.link_preview
+    assert preview is not None
+    start, end = curve_ends(preview.path())
+    assert start == scene.node(DRILL.id).output_port.scenePos()
+    assert end == paint.input_port.scenePos()
+
+
 # Links and groups
 
 
@@ -254,6 +316,75 @@ def test_link_from_a_collapsed_group(
     drag_link(view, scene.node(group), center_point(view, scene.node(drill.id)))
 
     assert document.project.dependencies[-1] == Dependency(group, drill.id)
+
+
+# Ports and arrow geometry
+
+
+def test_every_item_has_an_input_and_an_output_port(
+    scene: NodeScene, group: OperationId
+) -> None:
+    for item in (scene.node(DRILL.id), scene.frame(group)):
+        rect = item.scene_rect()
+        assert item.input_port.scenePos() == QPointF(rect.left(), rect.center().y())
+        assert item.output_port.scenePos() == QPointF(rect.right(), rect.center().y())
+
+
+def test_collapsed_group_has_ports(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    set_group_collapsed(document.undo_stack, group, True)
+    node = scene.node(group)
+    rect = node.scene_rect()
+
+    assert node.input_port.scenePos() == QPointF(rect.left(), rect.center().y())
+    assert node.output_port.scenePos() == QPointF(rect.right(), rect.center().y())
+
+
+def test_frame_ports_follow_its_size(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    move_operations(document.undo_stack, {WELD.id: Position(300, 300)})
+    frame = scene.frame(group)
+    rect = frame.scene_rect()
+
+    assert frame.output_port.scenePos() == QPointF(rect.right(), rect.center().y())
+
+
+def curve_ends(path: QPainterPath) -> tuple[QPointF, QPointF]:
+    """Start and end of the Bézier curve of an arrow (before its head)."""
+    start = path.elementAt(0)
+    end = path.elementAt(3)  # moveTo, then cubicTo: two controls and the end
+    return QPointF(start.x, start.y), QPointF(end.x, end.y)
+
+
+def test_arrow_goes_from_output_port_to_input_port(
+    scene: NodeScene, group: OperationId
+) -> None:
+    for dependency in (Dependency(CUT.id, WELD.id), Dependency(DRILL.id, CUT.id)):
+        edge = scene.edge(dependency)
+        start, end = curve_ends(edge.path())
+        assert start == edge.source.output_port.scenePos()
+        assert end == edge.target.input_port.scenePos()
+
+
+def test_arrow_follows_a_moved_node(scene: NodeScene, document: Document) -> None:
+    move_operations(document.undo_stack, {PAINT.id: Position(-600, 400)})
+    edge = scene.edge(Dependency(WELD.id, PAINT.id))
+
+    start, end = curve_ends(edge.path())
+
+    assert end == scene.node(PAINT.id).input_port.scenePos()
+    assert end.x() < start.x()  # going backwards
+
+
+def test_arrow_head_points_into_the_input_port() -> None:
+    head = arrow_head(QPointF(-200, 100))
+    points = [head.at(i) for i in range(head.size())]
+
+    tip = QPointF(-200 - style.PORT_RADIUS, 100)
+    assert tip in points
+    assert all(p.x() <= tip.x() + 0.01 for p in points)
 
 
 # Selecting and deleting arrows

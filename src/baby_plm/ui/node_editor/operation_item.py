@@ -29,6 +29,15 @@ class LinkHighlight(Enum):
     INVALID = auto()
 
 
+class PortSide(Enum):
+    """Side of a port: input on the left, output on the right."""
+
+    INPUT = auto()
+    """Left side: arrows from predecessors end here."""
+    OUTPUT = auto()
+    """Right side: arrows to successors start here."""
+
+
 class OperationItem(QGraphicsItem):
     """A movable, selectable item showing an operation, that arrows attach to.
 
@@ -45,16 +54,22 @@ class OperationItem(QGraphicsItem):
         self.setFlag(GraphicsItemFlag.ItemIsSelectable)
         self.setFlag(GraphicsItemFlag.ItemSendsGeometryChanges)
         self.setFlag(GraphicsItemFlag.ItemSendsScenePositionChanges)
-        self.port = LinkPort(self)
+        self.input_port = LinkPort(self, PortSide.INPUT)
+        self.output_port = LinkPort(self, PortSide.OUTPUT)
 
-    def port_anchor(self) -> QPointF:
-        """Where the link port sits, in item coordinates: middle of the right side."""
+    def port(self, side: PortSide) -> "LinkPort":
+        return self.input_port if side is PortSide.INPUT else self.output_port
+
+    def port_anchor(self, side: PortSide) -> QPointF:
+        """Center of a port, in item coordinates: middle of the left or right side."""
         rect = self.boundingRect()
-        return QPointF(rect.right(), rect.center().y())
+        x = rect.left() if side is PortSide.INPUT else rect.right()
+        return QPointF(x, rect.center().y())
 
-    def place_port(self) -> None:
-        """Put the link port at its anchor, after the item was resized."""
-        self.port.setPos(self.port_anchor())
+    def place_ports(self) -> None:
+        """Put the ports at their anchors, after the item was resized."""
+        for port in (self.input_port, self.output_port):
+            port.setPos(self.port_anchor(port.side))
 
     @property
     def highlight(self) -> LinkHighlight | None:
@@ -157,14 +172,17 @@ def toggle_rect(top_right: QPointF) -> QRectF:
 
 
 class LinkPort(QGraphicsItem):
-    """Handle on the right side of an item: dragging from it draws a dependency.
+    """Handle on the side of an item, where arrows end or start.
 
+    Dragging from the output port (right) draws a dependency to the item
+    dropped on; dragging from the input port (left) draws one from it.
     The scene handles the drag; the port only shows where it starts, and
     highlights when the mouse is over it.
     """
 
-    def __init__(self, owner: OperationItem) -> None:
+    def __init__(self, owner: OperationItem, side: PortSide) -> None:
         super().__init__(owner)
+        self.side = side
         self._hovered = False
         self.setAcceptHoverEvents(True)
         self.setCursor(Qt.CursorShape.CrossCursor)

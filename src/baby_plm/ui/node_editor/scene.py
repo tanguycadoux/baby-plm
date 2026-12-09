@@ -46,6 +46,7 @@ from baby_plm.ui.node_editor.operation_item import (
     LinkHighlight,
     LinkPort,
     OperationItem,
+    PortSide,
 )
 
 SCENE_EXTENT = 20_000.0
@@ -200,7 +201,7 @@ class NodeScene(QGraphicsScene):
         shown = representatives(project)
         self._sync_items(project, [o for o, r in shown.items() if o == r])
         self._sync_edges(project, shown)
-        if self._link is not None and self._link.source.scene() is not self:
+        if self._link is not None and self._link.owner.scene() is not self:
             self.cancel_link()
 
     def _sync_items(self, project: Project, visible: list[OperationId]) -> None:
@@ -306,7 +307,7 @@ class NodeScene(QGraphicsScene):
             position = event.scenePos()
             port = self._port_at(position)
             if port is not None:
-                self.begin_link(port.owner.operation_id, position)
+                self.begin_link(port.owner.operation_id, port.side, position)
                 event.accept()
                 return
             toggled = self._toggle_at(position)
@@ -376,58 +377,87 @@ class NodeScene(QGraphicsScene):
         """Whether a dependency is being dragged from a port."""
         return self._link is not None
 
-    def begin_link(self, source_id: OperationId, position: QPointF) -> None:
-        """Start dragging a dependency from the operation's port."""
+    @property
+    def link_preview(self) -> LinkPreview | None:
+        """Arrow following the mouse while a dependency is dragged."""
+        return self._link
+
+    def begin_link(
+        self, operation_id: OperationId, side: PortSide, position: QPointF
+    ) -> None:
+        """Start dragging a dependency from one of the operation's ports.
+
+        From the output port, the item dropped on becomes the successor;
+        from the input port, it becomes the predecessor.
+        """
         self.cancel_link()
-        source = self._items.get(source_id)
-        if source is None:
+        item = self._items.get(operation_id)
+        if item is None:
             return
-        self._link = LinkPreview(source)
+        self._link = LinkPreview(item.port(side))
         self.addItem(self._link)
         self.drag_link(position)
 
     def drag_link(self, position: QPointF) -> None:
         """Move the dragged arrow to ``position`` and outline the target under it.
 
-        The target is green if the dependency is allowed, red otherwise
-        with the reason next to the mouse. The source itself stays as it
-        is: the drag starts on it.
+        The target is green if the dependency is allowed, and the arrow
+        then snaps to its port; it is red otherwise, with the reason next
+        to the mouse. The dragged item itself stays as it is.
         """
         if self._link is None or self._document is None:
             return
-        self._link.follow(position)
-        source_id = self._link.source.operation_id
-        target = self._item_at(position)
-        if target is None or target.operation_id == source_id:
+        target = self._link_target_at(position)
+        if target is None:
             self._set_link_target(None, valid=False)
             self._link.set_state(None, "")
+            self._link.follow(position, position)
             return
-        refusal = link_refusal(self._document.project, source_id, target.operation_id)
+        upstream, downstream = self._link_ends(target)
+        refusal = link_refusal(self._document.project, upstream, downstream)
         self._set_link_target(target, valid=refusal is None)
         if refusal is None:
             self._link.set_state(True, "")
+            opposite = (
+                PortSide.INPUT
+                if self._link.port.side is PortSide.OUTPUT
+                else PortSide.OUTPUT
+            )
+            self._link.follow(target.port(opposite).scenePos(), position)
         else:
             self._link.set_state(False, strings.link_refusal(refusal))
+            self._link.follow(position, position)
 
-    def end_link(self, position: QPointF) -> OperationId | None:
+    def end_link(self, position: QPointF) -> Dependency | None:
         """Drop the dragged arrow at ``position``: link to the target if allowed.
 
-        Return the downstream operation when a dependency was added (one
-        history entry). A drop on empty space or on an invalid target adds
-        nothing.
+        Return the dependency added (one history entry), if any. A drop on
+        empty space or on an invalid target adds nothing.
         """
         if self._link is None or self._document is None:
             return None
-        source_id = self._link.source.operation_id
+        target = self._link_target_at(position)
+        ends = None if target is None else self._link_ends(target)
         self.cancel_link()
+        if ends is None or link_refusal(self._document.project, *ends) is not None:
+            return None
+        return link_operations(self._document.undo_stack, *ends)
+
+    def _link_target_at(self, position: QPointF) -> OperationItem | None:
+        """Item under ``position`` that the dragged link would join, if any."""
+        assert self._link is not None
         target = self._item_at(position)
-        if target is None:
+        if target is None or target is self._link.owner:
             return None
-        target_id = target.operation_id
-        if link_refusal(self._document.project, source_id, target_id) is not None:
-            return None
-        link_operations(self._document.undo_stack, source_id, target_id)
-        return target_id
+        return target
+
+    def _link_ends(self, target: OperationItem) -> tuple[OperationId, OperationId]:
+        """(upstream, downstream) of the dragged link dropped on ``target``."""
+        assert self._link is not None
+        dragged = self._link.owner.operation_id
+        if self._link.port.side is PortSide.OUTPUT:
+            return dragged, target.operation_id
+        return target.operation_id, dragged
 
     def cancel_link(self) -> None:
         """Stop dragging a dependency, without adding it."""
