@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import override
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QKeySequence, QTransform
 from PySide6.QtWidgets import (
     QGraphicsItem,
@@ -77,7 +77,12 @@ class NodeScene(QGraphicsScene):
     The scene never edits the project directly: creating, moving and
     deleting items push commands on the document's undo stack, and the
     scene updates itself when the document notifies a change.
+
+    Double-clicking an operation's item emits ``operation_activated``
+    with the operation's id, to open its details.
     """
+
+    operation_activated = Signal(object)  # OperationId
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -259,11 +264,11 @@ class NodeScene(QGraphicsScene):
             self.addItem(edge)
 
     def _clear(self) -> None:
-        self.clear()
-        self._items.clear()
+        self._items.clear()  # first: clearing the scene signals a selection change
         self._edges.clear()
         self._edge_keys.clear()
         self._press_positions.clear()
+        self.clear()
 
     # Moves
 
@@ -439,6 +444,13 @@ class NodeScene(QGraphicsScene):
             if self._is_background(position):
                 self.create_operation_at(position)
                 event.accept()
+                return
+            item = self._item_at(position)
+            if item is not None and not item.toggle_contains(
+                item.mapFromScene(position)
+            ):
+                super().mouseDoubleClickEvent(event)
+                self.operation_activated.emit(item.operation_id)
                 return
         super().mouseDoubleClickEvent(event)
 

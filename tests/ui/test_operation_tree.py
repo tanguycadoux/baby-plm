@@ -206,3 +206,16 @@ def test_main_window_panel_follows_the_document(qtbot: QtBot) -> None:
     assert window.operation_tree.selected_operation_ids() == list(
         window.document.project.operations
     )
+
+
+def test_user_selection_is_signaled_but_not_the_followed_one(
+    dock: OperationTreeDock, scene: NodeScene
+) -> None:
+    signaled: list[list[OperationId]] = []
+    dock.operations_selected.connect(signaled.append)
+
+    scene.select_operations([DRILL.id])
+    assert signaled == []  # following the node editor
+
+    dock.select_operations([CUT.id])
+    assert signaled[-1] == [CUT.id]
