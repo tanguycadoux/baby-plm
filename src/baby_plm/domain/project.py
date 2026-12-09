@@ -22,7 +22,11 @@ class RemovedOperation:
     """Everything removed along with an operation, to be able to restore it."""
 
     operation: Operation
+    index: int
+    """Position of the operation in the insertion order."""
     dependencies: tuple[Dependency, ...]
+    dependency_indices: tuple[int, ...]
+    """Position of each removed dependency in the insertion order, ascending."""
     position: Position | None
 
 
@@ -56,12 +60,19 @@ class Project:
         return self._operations[operation_id]
 
     def add_operation(
-        self, operation: Operation, position: Position | None = None
+        self,
+        operation: Operation,
+        position: Position | None = None,
+        index: int | None = None,
     ) -> None:
-        """Add a new operation, optionally placed in the node view."""
+        """Add a new operation, optionally placed in the node view.
+
+        The operation is appended, or inserted at ``index`` in the
+        insertion order (used to undo a removal exactly).
+        """
         if operation.id in self._operations:
             raise DuplicateOperationError(operation.id)
-        self._operations[operation.id] = operation
+        _insert(self._operations, operation.id, operation, index)
         if position is not None:
             self._positions[operation.id] = position
 
@@ -74,18 +85,29 @@ class Project:
     def remove_operation(self, operation_id: OperationId) -> RemovedOperation:
         """Remove the operation with its dependencies and position."""
         operation = self.get_operation(operation_id)
-        dependencies = tuple(self.dependencies_of(operation_id))
-        for dependency in dependencies:
+        index = list(self._operations).index(operation_id)
+        indexed = [
+            (i, d) for i, d in enumerate(self._dependencies) if d.involves(operation_id)
+        ]
+        for _, dependency in indexed:
             del self._dependencies[dependency]
         del self._operations[operation_id]
         position = self._positions.pop(operation_id, None)
-        return RemovedOperation(operation, dependencies, position)
+        return RemovedOperation(
+            operation=operation,
+            index=index,
+            dependencies=tuple(d for _, d in indexed),
+            dependency_indices=tuple(i for i, _ in indexed),
+            position=position,
+        )
 
     def restore_operation(self, removed: RemovedOperation) -> None:
-        """Put back an operation removed by ``remove_operation``."""
-        self.add_operation(removed.operation, removed.position)
-        for dependency in removed.dependencies:
-            self.add_dependency(dependency)
+        """Put back an operation removed by ``remove_operation``, in place."""
+        self.add_operation(removed.operation, removed.position, removed.index)
+        for index, dependency in zip(
+            removed.dependency_indices, removed.dependencies, strict=True
+        ):
+            self.add_dependency(dependency, index)
 
     # Dependencies
 
@@ -94,21 +116,27 @@ class Project:
         """All dependencies, in insertion order."""
         return tuple(self._dependencies)
 
-    def add_dependency(self, dependency: Dependency) -> None:
-        """Add a dependency between two operations of the project."""
+    def add_dependency(self, dependency: Dependency, index: int | None = None) -> None:
+        """Add a dependency between two operations of the project.
+
+        The dependency is appended, or inserted at ``index`` in the
+        insertion order (used to undo a removal exactly).
+        """
         self._require_operation(dependency.upstream)
         self._require_operation(dependency.downstream)
         if dependency.upstream == dependency.downstream:
             raise SelfDependencyError(dependency.upstream)
         if dependency in self._dependencies:
             raise DuplicateDependencyError(dependency.upstream, dependency.downstream)
-        self._dependencies[dependency] = None
+        _insert(self._dependencies, dependency, None, index)
 
-    def remove_dependency(self, dependency: Dependency) -> None:
-        """Remove an existing dependency."""
+    def remove_dependency(self, dependency: Dependency) -> int:
+        """Remove an existing dependency and return its index in the insertion order."""
         if dependency not in self._dependencies:
             raise UnknownDependencyError(dependency.upstream, dependency.downstream)
+        index = list(self._dependencies).index(dependency)
         del self._dependencies[dependency]
+        return index
 
     def dependencies_of(self, operation_id: OperationId) -> Iterator[Dependency]:
         """Dependencies where the operation is upstream or downstream."""
@@ -144,8 +172,24 @@ class Project:
         self._positions[operation_id] = position
         return previous
 
+    def clear_position(self, operation_id: OperationId) -> Position | None:
+        """Remove the node position and return it, if any."""
+        self._require_operation(operation_id)
+        return self._positions.pop(operation_id, None)
+
     # Helpers
 
     def _require_operation(self, operation_id: OperationId) -> None:
         if operation_id not in self._operations:
             raise UnknownOperationError(operation_id)
+
+
+def _insert[K, V](mapping: dict[K, V], key: K, value: V, index: int | None) -> None:
+    """Insert ``key`` at ``index`` in the dict order (append if ``index`` is None)."""
+    if index is None:
+        mapping[key] = value
+        return
+    items = list(mapping.items())
+    items.insert(index, (key, value))
+    mapping.clear()
+    mapping.update(items)

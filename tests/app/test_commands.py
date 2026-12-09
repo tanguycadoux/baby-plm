@@ -1,0 +1,233 @@
+"""Tests for the concrete commands: each redo/undo round trip is exact."""
+
+from dataclasses import replace
+from datetime import timedelta
+
+import pytest
+
+from baby_plm.app import (
+    AddDependency,
+    AddOperation,
+    Command,
+    MacroCommand,
+    MoveOperation,
+    RemoveDependency,
+    RemoveOperation,
+    UpdateOperation,
+)
+from baby_plm.domain import (
+    Dependency,
+    DomainError,
+    DuplicateDependencyError,
+    DuplicateOperationError,
+    Operation,
+    Position,
+    Project,
+    SelfDependencyError,
+    UnknownDependencyError,
+    UnknownOperationError,
+    new_operation_id,
+)
+from tests.app.snapshot import snapshot
+
+CUT = Operation("Cut")
+WELD = Operation("Weld")
+PAINT = Operation("Paint")
+
+
+@pytest.fixture
+def project() -> Project:
+    """Cut -> Weld -> Paint, Paint has no position."""
+    project = Project("Frame")
+    project.add_operation(CUT, Position(0, 0))
+    project.add_operation(WELD, Position(100, 0))
+    project.add_operation(PAINT)
+    project.add_dependency(Dependency(CUT.id, WELD.id))
+    project.add_dependency(Dependency(WELD.id, PAINT.id))
+    return project
+
+
+def assert_round_trip(project: Project, command: Command) -> None:
+    """Redo, undo, redo again: each step reaches the expected state."""
+    before = snapshot(project)
+    command.redo(project)
+    after = snapshot(project)
+    assert after != before
+
+    command.undo(project)
+    assert snapshot(project) == before
+
+    command.redo(project)
+    assert snapshot(project) == after
+
+    command.undo(project)
+    assert snapshot(project) == before
+
+
+def assert_rejected(
+    project: Project, command: Command, error: type[DomainError]
+) -> None:
+    before = snapshot(project)
+    with pytest.raises(error):
+        command.redo(project)
+    assert snapshot(project) == before
+
+
+# Round trips
+
+
+def test_add_operation(project: Project) -> None:
+    drill = Operation("Drill")
+    command = AddOperation(drill)
+
+    assert_round_trip(project, command)
+    command.redo(project)
+    assert project.operations[drill.id] == drill
+    assert drill.id not in project.positions
+
+
+def test_add_operation_with_position(project: Project) -> None:
+    drill = Operation("Drill")
+    command = AddOperation(drill, Position(5, 6))
+
+    assert_round_trip(project, command)
+    command.redo(project)
+    assert project.positions[drill.id] == Position(5, 6)
+
+
+def test_remove_operation_restores_dependencies_and_position(
+    project: Project,
+) -> None:
+    command = RemoveOperation(WELD.id)
+
+    assert_round_trip(project, command)
+    command.redo(project)
+    assert WELD.id not in project.operations
+    assert project.dependencies == ()
+    assert WELD.id not in project.positions
+
+
+def test_update_operation(project: Project) -> None:
+    edited = replace(CUT, label="Laser cut", estimated_duration=timedelta(hours=2))
+    command = UpdateOperation(edited)
+
+    assert_round_trip(project, command)
+    command.redo(project)
+    assert project.operations[CUT.id] == edited
+
+
+def test_move_operation(project: Project) -> None:
+    command = MoveOperation(CUT.id, Position(50, 50))
+
+    assert_round_trip(project, command)
+    command.redo(project)
+    assert project.positions[CUT.id] == Position(50, 50)
+
+
+def test_move_operation_without_previous_position(project: Project) -> None:
+    command = MoveOperation(PAINT.id, Position(200, 0))
+
+    assert_round_trip(project, command)
+    command.redo(project)
+    assert project.positions[PAINT.id] == Position(200, 0)
+
+
+def test_add_dependency(project: Project) -> None:
+    dependency = Dependency(CUT.id, PAINT.id)
+    command = AddDependency(dependency)
+
+    assert_round_trip(project, command)
+    command.redo(project)
+    assert dependency in project.dependencies
+
+
+def test_remove_dependency(project: Project) -> None:
+    dependency = Dependency(CUT.id, WELD.id)
+    command = RemoveDependency(dependency)
+
+    assert_round_trip(project, command)
+    command.redo(project)
+    assert dependency not in project.dependencies
+
+
+def test_macro_command_round_trip(project: Project) -> None:
+    drill = Operation("Drill")
+    command = MacroCommand(
+        "Insérer",
+        [AddOperation(drill), AddDependency(Dependency(drill.id, CUT.id))],
+    )
+
+    assert_round_trip(project, command)
+    assert command.text == "Insérer"
+    assert len(command.children) == 2
+
+
+# Failing commands leave the project unchanged
+
+
+def test_failing_commands_leave_project_unchanged(project: Project) -> None:
+    unknown = new_operation_id()
+
+    assert_rejected(project, AddOperation(CUT), DuplicateOperationError)
+    assert_rejected(project, RemoveOperation(unknown), UnknownOperationError)
+    assert_rejected(project, UpdateOperation(Operation("X")), UnknownOperationError)
+    assert_rejected(
+        project, MoveOperation(unknown, Position(0, 0)), UnknownOperationError
+    )
+    assert_rejected(
+        project, AddDependency(Dependency(CUT.id, WELD.id)), DuplicateDependencyError
+    )
+    assert_rejected(
+        project, AddDependency(Dependency(CUT.id, CUT.id)), SelfDependencyError
+    )
+    assert_rejected(
+        project, RemoveDependency(Dependency(CUT.id, PAINT.id)), UnknownDependencyError
+    )
+
+
+# Merging
+
+
+def test_moves_of_same_operation_merge(project: Project) -> None:
+    before = snapshot(project)
+    first = MoveOperation(CUT.id, Position(10, 10))
+    second = MoveOperation(CUT.id, Position(20, 20))
+    first.redo(project)
+    second.redo(project)
+
+    assert first.merge_with(second)
+    first.undo(project)
+    assert snapshot(project) == before
+    first.redo(project)
+    assert project.positions[CUT.id] == Position(20, 20)
+
+
+def test_moves_of_different_operations_do_not_merge() -> None:
+    first = MoveOperation(CUT.id, Position(10, 10))
+
+    assert not first.merge_with(MoveOperation(WELD.id, Position(20, 20)))
+    assert not first.merge_with(RemoveOperation(CUT.id))
+
+
+def test_other_commands_do_not_merge() -> None:
+    command = AddDependency(Dependency(CUT.id, WELD.id))
+
+    assert not command.merge_with(AddDependency(Dependency(WELD.id, PAINT.id)))
+
+
+# Texts
+
+
+@pytest.mark.parametrize(
+    ("command", "text"),
+    [
+        (AddOperation(Operation("X")), "Ajouter l'opération"),
+        (RemoveOperation(CUT.id), "Supprimer l'opération"),
+        (UpdateOperation(CUT), "Modifier l'opération"),
+        (MoveOperation(CUT.id, Position(0, 0)), "Déplacer l'opération"),
+        (AddDependency(Dependency(CUT.id, WELD.id)), "Relier les opérations"),
+        (RemoveDependency(Dependency(CUT.id, WELD.id)), "Délier les opérations"),
+    ],
+)
+def test_texts(command: Command, text: str) -> None:
+    assert command.text == text
