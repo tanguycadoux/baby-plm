@@ -14,7 +14,6 @@ from baby_plm.app.commands import (
 )
 from baby_plm.app.undo_stack import UndoStack
 from baby_plm.domain import (
-    ASSEMBLY,
     Dependency,
     Operation,
     OperationId,
@@ -65,7 +64,7 @@ def group_operations(
     """Wrap operations sharing the same parent into a new group, and return it.
 
     Operations nested in another of the given ones are skipped: they move
-    with it. The group (an assembly labelled "Nouveau groupe") takes the
+    with it. The group (of the default type, labelled "Nouveau groupe") takes the
     place of the grouped operations: it is nested in their parent,
     inserted at the place of the first of them in the insertion order and
     positioned at the top-left corner of their positions. Dependencies are
@@ -76,7 +75,7 @@ def group_operations(
     parent = _common_parent(project, selected)
     order = list(project.operations)
     index = min(order.index(operation_id) for operation_id in selected)
-    group = Operation(NEW_GROUP_LABEL, type_id=ASSEMBLY.id)
+    group = Operation(NEW_GROUP_LABEL)
     with stack.macro(GROUP_TEXT):
         stack.push(
             AddOperation(
