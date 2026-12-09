@@ -32,8 +32,9 @@ baby-plm remplace ce support par un modèle de données structuré. Les vues
 ### Jalon 1 : gammes et éditeur nodal
 - Modèle de données des gammes : projet, opérations, dépendances.
 - Éditeur nodal : créer, déplacer, relier et supprimer des opérations.
-- Fiche d'opération : libellé, description, durée estimée, poste ou
-  ressource, images (pour remplacer les captures d'écran).
+- Fiche d'opération : libellé, description, durée estimée (en temps de
+  travail : minutes, heures, jours, semaines, mois), images (pour remplacer
+  les captures d'écran).
 - Enregistrer et ouvrir un projet dans un fichier.
 - Validation : détection des cycles, opérations orphelines.
 - Types d'opération (fabrication, assemblage, logistique, types

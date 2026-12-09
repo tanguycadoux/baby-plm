@@ -13,6 +13,8 @@ from baby_plm.domain import (
     RemovedOperationType,
 )
 
+UPDATE_TEXT = "Modifier l'opération"
+
 
 class AddOperation(Command):
     """Add a new operation, optionally placed in the node view.
@@ -63,13 +65,20 @@ class RemoveOperation(Command):
 
 
 class UpdateOperation(Command):
-    """Replace an operation by a new value with the same id."""
+    """Replace an operation by a new value with the same id.
 
-    text = "Modifier l'opération"
+    ``text`` names the change in the history, « Modifier l'opération » by
+    default.
+    """
 
-    def __init__(self, operation: Operation) -> None:
+    def __init__(self, operation: Operation, text: str = UPDATE_TEXT) -> None:
         self._new = operation
         self._old: Operation | None = None
+        self._text = text
+
+    @property
+    def text(self) -> str:
+        return self._text
 
     def redo(self, project: Project) -> None:
         self._old = project.update_operation(self._new)

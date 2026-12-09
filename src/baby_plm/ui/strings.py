@@ -38,6 +38,30 @@ SAVE_ERROR_TITLE = "Impossible d'enregistrer le projet"
 OPERATION_TREE_TITLE = "Opérations"
 OPERATION_TREE_HEADERS = ("Type", "Libellé")
 
+# Operation details
+OPERATION_DETAILS_TITLE = "Détails de l'opération"
+NO_OPERATION_SELECTED = "Aucune opération sélectionnée"
+DETAILS_LABEL = "&Libellé :"
+DETAILS_TYPE = "&Type :"
+DETAILS_DURATION_MODE = "&Mode de durée :"
+DETAILS_DURATION = "&Durée :"
+DETAILS_DESCRIPTION = "D&escription :"
+DURATION_MANUAL = "Saisie"
+DURATION_COMPUTED = "Calculée"
+DURATION_PLACEHOLDER = "Non renseignée"
+DURATION_CYCLE = "Incalculable (cycle)"
+WORK_TIME_CONVENTIONS = "1 j = 8 h, 1 sem = 5 j, 1 mois = 20 j (temps de travail)"
+DURATION_EXAMPLES = (
+    "Ex. : 45 (minutes), 1 h 30, 2,5 j, 1 sem 2 j, 1 mois\n" + WORK_TIME_CONVENTIONS
+)
+DURATION_HELP = (
+    "Exemples : « 45 » (minutes), « 90 min », « 1 h 30 », « 1h30 », « 1,5 h », "
+    "« 1:30 », « 5 j », « 2,5 j », « 1 j 4 h », « 2 sem », « 1 sem 2 j », "
+    "« 1 mois ». Vide : pas de durée.\n" + WORK_TIME_CONVENTIONS + "."
+)
+DURATION_INVALID = "Durée invalide. " + DURATION_HELP
+DURATION_COMPUTED_HELP = "Durée calculée à partir du contenu du groupe."
+
 # Operation types
 MENU_PROJECT = "&Projet"
 ACTION_OPERATION_TYPES = "&Types d'opération…"
@@ -93,6 +117,11 @@ def type_in_use(name: str, count: int) -> str:
 def type_entry(name: str, prefix: str) -> str:
     """Operation type in a menu, e.g. « Fabrication (OP) »."""
     return f"{name} ({prefix})"
+
+
+def operations_selected(count: int) -> str:
+    """Placeholder of the details panel when several operations are selected."""
+    return f"{count} opérations sélectionnées"
 
 
 # Links between operations

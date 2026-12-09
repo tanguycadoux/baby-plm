@@ -1,5 +1,6 @@
 """Tests for the node editor scene and view."""
 
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -368,3 +369,17 @@ def test_type_menu_sets_the_type_of_the_selection(
     assert document.undo_stack.undo_text == "Changer le type"
     document.undo_stack.undo()
     assert not document.is_modified
+
+
+def test_node_shows_the_duration_but_not_the_resource(scene: NodeScene) -> None:
+    assert scene.node(CUT.id).details_text() == "1 h"
+    assert scene.node(WELD.id).details_text() == ""
+
+
+def test_node_shows_long_durations_in_working_days(
+    scene: NodeScene, document: Document
+) -> None:
+    longer = replace(CUT, estimated_duration=timedelta(hours=52))
+    document.undo_stack.push(UpdateOperation(longer))
+
+    assert scene.node(CUT.id).details_text() == "1 sem 1 j 4 h"

@@ -8,10 +8,12 @@ from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import QMainWindow, QMenu, QWidget
 
 from baby_plm.app import Document
+from baby_plm.domain import OperationId
 from baby_plm.persistence import ProjectFileError
 from baby_plm.ui import strings
 from baby_plm.ui.node_editor import NodeScene, NodeView
 from baby_plm.ui.node_editor.scene import GROUP_SHORTCUT, UNGROUP_SHORTCUT
+from baby_plm.ui.operation_details import OperationDetailsDock
 from baby_plm.ui.operation_tree import OperationTreeDock
 from baby_plm.ui.operation_types_dialog import OperationTypesDialog
 from baby_plm.ui.prompts import Prompts, QtPrompts, SaveChoice
@@ -39,6 +41,14 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.node_view)
         self.operation_tree = OperationTreeDock(self.node_scene, self)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.operation_tree)
+        self.operation_details = OperationDetailsDock(self.node_scene, self)
+        self.addDockWidget(
+            Qt.DockWidgetArea.RightDockWidgetArea, self.operation_details
+        )
+        self.operation_tree.operations_selected.connect(
+            self.operation_details.show_operations
+        )
+        self.node_scene.operation_activated.connect(self.open_operation_details)
         self._create_actions()
         self._create_menus()
         self._set_document(document or Document.new())
@@ -88,6 +98,12 @@ class MainWindow(QMainWindow):
         """Open the operation types dialog; its changes go to the undo stack."""
         OperationTypesDialog(self._document.undo_stack, self).exec()
 
+    def open_operation_details(self, operation_id: OperationId) -> None:
+        """Select the operation alone and edit its label in the details panel."""
+        self.node_scene.select_operations([operation_id])
+        self.operation_details.show_operations([operation_id])
+        self.operation_details.edit(operation_id)
+
     # Qt events
 
     @override
@@ -96,6 +112,7 @@ class MainWindow(QMainWindow):
             self._unsubscribe()
             self.node_scene.detach()
             self.operation_tree.detach()
+            self.operation_details.detach()
             event.accept()
         else:
             event.ignore()
@@ -195,6 +212,7 @@ class MainWindow(QMainWindow):
         view_menu.addActions([self.fit_all_action, self.actual_size_action])
         view_menu.addSeparator()
         view_menu.addAction(self.operation_tree.toggleViewAction())
+        view_menu.addAction(self.operation_details.toggleViewAction())
 
     def _menu(self, title: str) -> QMenu:
         menu = self.menuBar().addMenu(title)
@@ -208,6 +226,7 @@ class MainWindow(QMainWindow):
         self._document = document
         self.node_scene.set_document(document)  # synced before the actions
         self.operation_tree.set_document(document)  # after the scene it follows
+        self.operation_details.set_document(document)  # likewise
         self._unsubscribe = document.subscribe(self._refresh)
         self._refresh()
 

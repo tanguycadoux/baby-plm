@@ -95,7 +95,7 @@ class OperationNode(OperationItem):
         line_height = self._draw_line(
             painter, text_rect, title_font, self._operation.label, primary=True
         )
-        details = self._details()
+        details = self.details_text()
         if details:
             text_rect.setTop(text_rect.top() + line_height + 4)
             if self.is_collapsed_group:
@@ -131,10 +131,7 @@ class OperationNode(OperationItem):
         painter.drawText(rect, Qt.AlignmentFlag.AlignLeft, elided)
         return metrics.height()
 
-    def _details(self) -> str:
-        parts = []
-        if self._operation.estimated_duration is not None:
-            parts.append(format_duration(self._operation.estimated_duration))
-        if self._operation.resource:
-            parts.append(self._operation.resource)
-        return " · ".join(parts)
+    def details_text(self) -> str:
+        """Second line: the estimated duration (the resource is not shown for now)."""
+        duration = self._operation.estimated_duration
+        return format_duration(duration) if duration is not None else ""

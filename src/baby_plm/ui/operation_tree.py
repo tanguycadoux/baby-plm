@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QAbstractItemView, QDockWidget, QTreeWidget, QWidget
 from PySide6.QtWidgets import QTreeWidgetItem as TreeItem
 from shiboken6 import isValid
@@ -26,7 +27,12 @@ class OperationTreeDock(QDockWidget):
     Selecting rows selects the matching items of the node editor; an
     operation hidden in a collapsed group selects that group there. The
     other way round, the rows follow the node editor's selection.
+
+    ``operations_selected`` gives the operations of the rows the user
+    selects (not those following the node editor), hidden ones included.
     """
+
+    operations_selected = Signal(list)  # list[OperationId]
 
     def __init__(self, scene: NodeScene, parent: QWidget | None = None) -> None:
         super().__init__(strings.OPERATION_TREE_TITLE, parent)
@@ -105,11 +111,13 @@ class OperationTreeDock(QDockWidget):
     def _select_in_scene(self) -> None:
         if self._updating:
             return
+        selection = self.selected_operation_ids()
         self._updating = True
         try:
-            self._scene.select_operations(self.selected_operation_ids())
+            self._scene.select_operations(selection)
         finally:
             self._updating = False
+        self.operations_selected.emit(selection)  # after the node editor's
 
     def _follow_scene(self) -> None:
         if self._updating or not isValid(self._scene):

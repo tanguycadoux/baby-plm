@@ -17,10 +17,11 @@ src/baby_plm/
 Règles de dépendance (une flèche signifie « peut importer ») :
 
 ```
-ui ──► app ──► domain ◄── scheduling
-        │         ▲
-        ├──► persistence
-        └──► export
+ui ──► app ──────────► domain
+        │                ▲
+        ├──► scheduling ─┤
+        ├──► persistence ┤
+        └──► export ─────┘
 ```
 
 - `domain` n'importe rien du projet : ni Qt, ni I/O.
@@ -31,6 +32,8 @@ ui ──► app ──► domain ◄── scheduling
 - `app` orchestre : il expose des commandes (ajouter une opération, relier
   deux opérations…) réversibles pour annuler / rétablir, et notifie les vues
   des changements.
+- `app` utilise `scheduling` pour les valeurs calculées qu'il expose aux
+  vues (durée calculée d'un groupe, par exemple).
 - `ui` ne modifie jamais le modèle directement : il passe par `app`.
 
 Ces règles sont vérifiées automatiquement par
@@ -42,8 +45,40 @@ Ces règles sont vérifiées automatiquement par
   opérations et dépendances.
 - **Operation** : identifiant stable (UUID), type, libellé, description,
   durée estimée, ressource ou poste, images, et groupe parent éventuel.
+  La ressource (poste) reste dans le modèle et dans le fichier, mais n'est
+  pas affichée pour l'instant (ni dans la fiche, ni sur les nœuds).
 - **Dependency** : opération amont → opération aval (fin → début).
 - Plus tard : **Location** (jalon 4), dates réelles et **Baseline** (jalon 5).
+
+### Durées
+
+Les durées sont du **temps de travail**, enregistré en secondes (voir le
+format de fichier). Les jours, semaines et mois suivent les conventions de
+MS Project, définies dans `domain.work_time` (constantes `HOURS_PER_DAY`,
+`DAYS_PER_WEEK`, `DAYS_PER_MONTH`, qui pourront devenir un réglage du
+projet) :
+
+| Unité | Saisie | Vaut |
+| --- | --- | --- |
+| minute | `min`, `mn`, `m`, `minute(s)` | |
+| heure | `h`, `heure(s)` | 60 min |
+| jour | `j`, `jr(s)`, `jour(s)` | 8 h |
+| semaine | `sem`, `semaine(s)` | 5 j = 40 h |
+| mois | `mois` | 20 j = 160 h |
+
+- **Affichage** (`ui.formatting.format_duration`, fiche et nœuds) : avec les
+  plus grandes unités, sans les parties nulles, à la minute : « 2 sem 3 j »,
+  « 1 j 4 h », « 1 h 05 min », « 1 mois », « 45 min ». L'unité saisie n'est
+  pas conservée : « 10 j » s'affiche « 2 sem ».
+- **Saisie** (`ui.formatting.parse_duration`) : des nombres (décimale avec
+  virgule ou point), chacun suivi de son unité, de la plus grande à la plus
+  petite, chaque unité au plus une fois : « 1 mois 1 sem 3 j 2 h 30 min »,
+  « 5j », « 2,5 j », « 1h30 ». Le dernier nombre peut être sans unité : ce
+  sont des minutes, seules (« 45 ») ou après des heures (« 1 h 30 », moins
+  de 60). « 1:30 » est aussi accepté. Vide : pas de durée.
+- Ce ne sont pas des durées calendaires : le GANTT (jalon 3) placera ce
+  temps de travail sur un calendrier de jours ouvrés (10 j de travail
+  couvrent deux semaines du calendrier).
 
 La position d'un nœud dans le graphe est une donnée de présentation. Elle est
 enregistrée avec le projet, mais séparément du modèle métier. C'est aussi le
@@ -137,7 +172,7 @@ nodale (une seule entrée d'historique).
     caché, qui se retrouve à côté de lui quand on le déplie ;
   - replier ou déplier (bouton « − » / « + » ou menu contextuel) est
     annulable et marque le projet comme modifié : l'état est enregistré
-    avec lui. Le double-clic est réservé à la future fiche d'opération ;
+    avec lui. Le double-clic ouvre la fiche de l'opération (voir plus bas) ;
   - une flèche relie les éléments **visibles** qui représentent ses
     extrémités : l'opération elle-même, ou le groupe replié le plus
     extérieur qui la cache. Une flèche dont les deux extrémités sont
@@ -157,6 +192,41 @@ nodale (une seule entrée d'historique).
   - La sélection est synchronisée dans les deux sens avec la vue nodale.
     Sélectionner une opération cachée dans un groupe replié sélectionne,
     dans la vue nodale, le groupe replié qui la représente, sans le déplier.
+- **Fiche de l'opération** (panneau latéral « Détails de l'opération », à
+  droite, masquable depuis le menu Affichage) : libellé, type, durée et
+  description de l'opération sélectionnée. Le poste n'y figure pas pour
+  l'instant.
+  - Le panneau montre les opérations de la **dernière sélection faite par
+    l'utilisateur**, dans la vue nodale ou dans la liste. Une opération
+    cachée dans un groupe replié, sélectionnée dans la liste, est donc
+    affichée elle-même, même si la vue nodale sélectionne le groupe qui la
+    représente. La liste signale ses sélections par l'utilisateur
+    (`operations_selected`), pas celles où elle suit la vue nodale, ce qui
+    évite les boucles.
+  - Sans sélection, ou avec plusieurs opérations sélectionnées, un texte
+    remplace les champs (« Aucune opération sélectionnée »,
+    « 3 opérations sélectionnées »).
+  - Chaque champ modifié forme une entrée d'historique, nommée d'après lui
+    (« Modifier le libellé »…). Un champ texte est validé par Entrée ou
+    quand il perd le focus ; la description, sur plusieurs lignes,
+    seulement quand elle perd le focus. Le type et le mode de durée sont
+    appliqués dès qu'ils sont choisis. Une valeur inchangée n'enregistre
+    rien ; un libellé vide est refusé.
+  - La durée se saisit selon les règles de la section « Durées ». Des
+    exemples et les conventions (1 j = 8 h, 1 sem = 5 j, 1 mois = 20 j)
+    sont rappelés sous le champ et dans son info-bulle. Une saisie invalide
+    est signalée dans le champ et n'est pas enregistrée.
+  - Pour un groupe, on choisit entre durée saisie et durée calculée ; en
+    mode calculé, le champ est en lecture seule et affiche
+    `scheduling.effective_duration`, sans le rappel des exemples. La durée
+    saisie est conservée.
+  - Les champs sont mis à jour après chaque modification (annuler /
+    rétablir compris), sauf le texte en cours de saisie dans le champ qui
+    a le focus. Les valeurs affichées viennent de `app.operation_details`,
+    sans Qt.
+  - Double-cliquer sur une opération de la vue nodale la sélectionne,
+    affiche le panneau et place le focus sur son libellé.
+  - Les images de l'opération (#12) viendront sous la description.
 
 ### Relier et délier à la souris
 
