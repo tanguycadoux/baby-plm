@@ -73,5 +73,23 @@ baby-plm remplace ce support par un modèle de données structuré. Les vues
 - Qualité : **ruff** (lint et format), **mypy**, **pytest** (+ **pytest-qt**
   pour l'interface).
 
+## Démarrage
+
+Prérequis : [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync               # installe l'environnement et les dépendances
+uv run baby-plm       # lance l'application
+```
+
+Vérifications (à lancer avant chaque push) :
+
+```bash
+uv run ruff check
+uv run ruff format --check
+uv run mypy
+uv run pytest
+```
+
 Voir [`docs/architecture.md`](docs/architecture.md) pour l'organisation du
 code et [`CONTRIBUTING.md`](CONTRIBUTING.md) pour la façon de travailler.
