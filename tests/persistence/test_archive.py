@@ -7,7 +7,14 @@ from typing import Any
 
 import pytest
 
-from baby_plm.domain import ImageRef, Project
+from baby_plm.domain import (
+    FABRICATION,
+    Dependency,
+    DurationMode,
+    ImageRef,
+    Position,
+    Project,
+)
 from baby_plm.persistence import (
     FORMAT_VERSION,
     InvalidArchiveError,
@@ -22,7 +29,12 @@ from baby_plm.persistence import (
     project_to_dict,
     save_project,
 )
-from tests.persistence.conftest import CUT_IMAGE, WELD_IMAGE, assert_same_project
+from tests.persistence.conftest import (
+    CUT_IMAGE,
+    WELD_IMAGE,
+    assert_same_project,
+    v1_data,
+)
 
 IMAGES = {CUT_IMAGE: b"\x89PNG cut", WELD_IMAGE: b"\xff\xd8 weld"}
 
@@ -89,7 +101,7 @@ def test_project_data_is_readable_json(path: Path, project: Project) -> None:
     with zipfile.ZipFile(path) as archive:
         text = archive.read("project.json").decode("utf-8")
 
-    assert text.startswith('{\n  "format_version": 1,\n')
+    assert text.startswith('{\n  "format_version": 2,\n')
     assert text.endswith("}\n")
     assert json.loads(text) == project_to_dict(project)
 
@@ -238,6 +250,57 @@ def test_missing_image_in_archive_is_rejected(path: Path, project: Project) -> N
     write_project_data(path, project_to_dict(project))
 
     with pytest.raises(InvalidProjectContentError, match=r"cut\.png"):
+        load_project(path)
+
+
+def test_v1_file_is_opened(path: Path) -> None:
+    write_archive(
+        path,
+        {
+            "project.json": json.dumps(v1_data()).encode(),
+            "images/cut.png": IMAGES[CUT_IMAGE],
+        },
+    )
+
+    loaded = load_project(path)
+
+    project = loaded.project
+    cut, weld = project.operations.values()
+    assert project.name == "Frame"
+    assert (cut.label, weld.label) == ("Cut", "Weld")
+    assert all(o.type_id == FABRICATION.id for o in (cut, weld))
+    assert all(o.duration_mode is DurationMode.MANUAL for o in (cut, weld))
+    assert project.children_of(None) == (cut.id, weld.id)
+    assert project.custom_operation_types == ()
+    assert project.collapsed_groups == frozenset()
+    assert project.dependencies == (Dependency(cut.id, weld.id),)
+    assert project.positions == {cut.id: Position(0.0, 120.5)}
+    assert loaded.images == {CUT_IMAGE: IMAGES[CUT_IMAGE]}
+
+
+def test_v1_file_is_saved_as_v2(path: Path) -> None:
+    write_archive(
+        path,
+        {
+            "project.json": json.dumps(v1_data()).encode(),
+            "images/cut.png": IMAGES[CUT_IMAGE],
+        },
+    )
+    loaded = load_project(path)
+
+    save_project(path, loaded.project, loaded.images)
+
+    with zipfile.ZipFile(path) as archive:
+        data = json.loads(archive.read("project.json"))
+    assert data["format_version"] == 2
+
+
+def test_malformed_v1_file_is_rejected(path: Path) -> None:
+    data = v1_data()
+    data["project"]["operations"].append(1)
+    write_project_data(path, data)
+
+    with pytest.raises(InvalidProjectContentError):
         load_project(path)
 
 

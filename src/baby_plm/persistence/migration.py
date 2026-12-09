@@ -9,13 +9,52 @@ from typing import Any
 
 from baby_plm.persistence.errors import UnsupportedFormatVersionError
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 """Version of the format written by this version of the application."""
 
 JsonObject = dict[str, Any]
 Migration = Callable[[JsonObject], JsonObject]
 
-MIGRATIONS: Mapping[int, Migration] = {}
+
+def _v1_to_v2(data: JsonObject) -> JsonObject:
+    """Version 2 adds operation types, groups and their collapsed state.
+
+    Version 1 operations become top-level fabrication operations with a
+    manual duration; the project has no custom type and no collapsed group.
+    Malformed parts are left as they are, for the reader to reject.
+    """
+    migrated = dict(data)
+    project = data.get("project")
+    if isinstance(project, dict):
+        migrated["project"] = _v1_to_v2_project(project)
+    layout = data.get("layout")
+    if isinstance(layout, dict):
+        migrated["layout"] = {**layout, "collapsed": []}
+    return migrated
+
+
+def _v1_to_v2_project(project: JsonObject) -> JsonObject:
+    migrated = {**project, "operation_types": []}
+    operations = project.get("operations")
+    if isinstance(operations, list):
+        migrated["operations"] = [
+            _v1_to_v2_operation(o) if isinstance(o, dict) else o for o in operations
+        ]
+    return migrated
+
+
+def _v1_to_v2_operation(operation: JsonObject) -> JsonObject:
+    # Literal values: a migration describes the format as it was, whatever
+    # the current names in the domain.
+    return {
+        **operation,
+        "type": "fabrication",
+        "parent": None,
+        "duration_mode": "manual",
+    }
+
+
+MIGRATIONS: Mapping[int, Migration] = {1: _v1_to_v2}
 """Migration from version ``n`` (the key) to version ``n + 1``."""
 
 

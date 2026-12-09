@@ -6,6 +6,7 @@ import pytest
 
 from baby_plm.persistence import FORMAT_VERSION, UnsupportedFormatVersionError, migrate
 from baby_plm.persistence.migration import JsonObject
+from tests.persistence.conftest import V1_CUT_ID, v1_data
 
 
 def test_current_version_is_left_unchanged() -> None:
@@ -63,3 +64,56 @@ def test_invalid_version_is_rejected(version: object) -> None:
 def test_missing_version_is_rejected() -> None:
     with pytest.raises(UnsupportedFormatVersionError):
         migrate({"project": {}})
+
+
+# Version 1 to version 2
+
+
+def test_v1_operations_become_top_level_fabrication_operations() -> None:
+    migrated = migrate(v1_data())
+
+    assert migrated["format_version"] == 2
+    for operation in migrated["project"]["operations"]:
+        assert operation["type"] == "fabrication"
+        assert operation["parent"] is None
+        assert operation["duration_mode"] == "manual"
+
+
+def test_v1_project_has_no_custom_type_nor_collapsed_group() -> None:
+    migrated = migrate(v1_data())
+
+    assert migrated["project"]["operation_types"] == []
+    assert migrated["layout"]["collapsed"] == []
+
+
+def test_v1_content_is_kept() -> None:
+    original = v1_data()
+
+    migrated = migrate(v1_data())
+
+    assert migrated["project"]["dependencies"] == original["project"]["dependencies"]
+    assert migrated["layout"]["positions"] == original["layout"]["positions"]
+    assert migrated["project"]["operations"][0]["label"] == "Cut"
+
+
+def test_v1_migration_does_not_modify_its_input() -> None:
+    data = v1_data()
+
+    migrate(data)
+
+    assert data["project"] == v1_data()["project"]
+    assert data["layout"] == v1_data()["layout"]
+
+
+def test_malformed_v1_data_is_left_for_the_reader() -> None:
+    data: JsonObject = {
+        "format_version": 1,
+        "project": {"operations": [1, {"id": V1_CUT_ID}]},
+        "layout": [],
+    }
+
+    migrated = migrate(data)
+
+    assert migrated["project"]["operations"][0] == 1
+    assert migrated["project"]["operations"][1]["type"] == "fabrication"
+    assert migrated["layout"] == []

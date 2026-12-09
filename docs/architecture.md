@@ -125,37 +125,53 @@ Un projet = un fichier `.bplm`, qui est une archive zip contenant :
 Le projet reste ainsi un seul fichier, facile à partager par mail ou sur un
 espace commun.
 
-Structure de `project.json` (version 1) :
+Structure de `project.json` (version 2) :
 
 ```json
 {
-  "format_version": 1,
+  "format_version": 2,
   "project": {
     "name": "Châssis",
     "start_date": "2026-03-02",
+    "operation_types": [{ "id": "a3f0…", "name": "Contrôle", "prefix": "CTL" }],
     "operations": [
       {
         "id": "8c1e…",
+        "type": "fabrication",
+        "parent": "4f02…",
         "label": "Découpe",
         "description": "",
         "estimated_duration_seconds": 5400,
+        "duration_mode": "manual",
         "resource": "Scie",
         "images": ["decoupe.png"]
       }
     ],
-    "dependencies": [{ "upstream": "8c1e…", "downstream": "4f02…" }]
+    "dependencies": [{ "upstream": "8c1e…", "downstream": "71d9…" }]
   },
   "layout": {
-    "positions": { "8c1e…": { "x": 0.0, "y": 120.5 } }
+    "positions": { "8c1e…": { "x": 0.0, "y": 120.5 } },
+    "collapsed": ["4f02…"]
   }
 }
 ```
 
-- Les identifiants sont des UUID, les dates sont au format ISO 8601, les
-  durées un nombre **entier de secondes** (`null` si non renseignée).
-- L'ordre des opérations et des dépendances est conservé.
-- Les positions des nœuds sont dans la section `layout`, à part du modèle
-  métier.
+- Les identifiants d'opérations sont des UUID, les dates sont au format
+  ISO 8601, les durées un nombre **entier de secondes** (`null` si non
+  renseignée).
+- `operation_types` ne liste que les **types personnalisés**, dans leur
+  ordre de création : les types de base existent dans tous les projets et
+  leurs identifiants (`fabrication`, `assembly`, `logistics`) sont stables.
+- Chaque opération porte son `type` (identifiant d'un type de base ou
+  personnalisé), son groupe `parent` (`null` au premier niveau) et son
+  `duration_mode` : `manual` (durée saisie) ou `computed` (calculée à partir
+  des enfants).
+- L'ordre des types, des opérations et des dépendances est conservé. Un
+  groupe peut figurer après ses enfants dans la liste des opérations : les
+  parents sont rattachés une fois toutes les opérations lues.
+- La section `layout`, à part du modèle métier, contient les positions des
+  nœuds et la liste des groupes **repliés** (`collapsed`, dans l'ordre des
+  opérations).
 - `persistence` expose `save_project(chemin, projet, images)` et
   `load_project(chemin) -> LoadedProject(project, images)` : le domaine ne
   porte que les références d'images, leurs octets voyagent à côté. Seules
@@ -166,6 +182,10 @@ Structure de `project.json` (version 1) :
 - À l'ouverture, `format_version` est lu et les migrations
   `vN → vN+1` (registre dans `persistence/migration.py`) sont appliquées à
   la suite ; une version inconnue ou plus récente est refusée.
+- Migration v1 → v2 : les opérations deviennent des opérations de
+  fabrication de premier niveau, à durée saisie ; le projet n'a ni type
+  personnalisé ni groupe replié. Un fichier ouvert en v1 est enregistré
+  en v2.
 - Toutes les erreurs de lecture ou d'écriture héritent de
   `ProjectFileError` (archive invalide, `project.json` absent, JSON
   invalide, contenu invalide, version non prise en charge, image
