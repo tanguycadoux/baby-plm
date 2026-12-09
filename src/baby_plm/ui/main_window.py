@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from typing import override
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import QMainWindow, QMenu, QWidget
 
@@ -107,7 +108,27 @@ class MainWindow(QMainWindow):
             [QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")]
         )
         self.redo_action.triggered.connect(lambda: self._document.undo_stack.redo())
+        self._create_editing_actions()
         self._create_view_actions()
+
+    def _create_editing_actions(self) -> None:
+        """Actions on the node editor, active while it has the focus."""
+        self.new_operation_action = self._view_action(
+            strings.ACTION_NEW_OPERATION, QKeySequence(Qt.Key.Key_Insert)
+        )
+        self.new_operation_action.triggered.connect(self._create_operation_at_center)
+        self.delete_action = self._view_action(
+            strings.ACTION_DELETE, QKeySequence(QKeySequence.StandardKey.Delete)
+        )
+        self.delete_action.triggered.connect(self.node_scene.delete_selection)
+        self.node_scene.selectionChanged.connect(self._refresh_selection_actions)
+        self._refresh_selection_actions()
+
+    def _view_action(self, text: str, shortcut: QKeySequence) -> QAction:
+        action = self._action(text, shortcut)
+        action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.node_view.addAction(action)
+        return action
 
     def _create_view_actions(self) -> None:
         view = self.node_view
@@ -142,6 +163,8 @@ class MainWindow(QMainWindow):
         file_menu.addAction(self.quit_action)
         edit_menu = self._menu(strings.MENU_EDIT)
         edit_menu.addActions([self.undo_action, self.redo_action])
+        edit_menu.addSeparator()
+        edit_menu.addActions([self.new_operation_action, self.delete_action])
         view_menu = self._menu(strings.MENU_VIEW)
         view_menu.addActions([self.zoom_in_action, self.zoom_out_action])
         view_menu.addSeparator()
@@ -173,6 +196,14 @@ class MainWindow(QMainWindow):
         self.redo_action.setText(
             strings.with_command(strings.ACTION_REDO, stack.redo_text)
         )
+
+    def _refresh_selection_actions(self) -> None:
+        self.delete_action.setEnabled(bool(self.node_scene.selected_operation_ids()))
+
+    def _create_operation_at_center(self) -> None:
+        center = self.node_view.viewport().rect().center()
+        self.node_scene.create_operation_at(self.node_view.mapToScene(center))
+        self.node_view.setFocus()
 
     def _confirm_discard_changes(self) -> bool:
         """Return whether the current document may be replaced or closed."""

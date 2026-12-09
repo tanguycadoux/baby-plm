@@ -263,3 +263,79 @@ def test_fit_all_on_empty_scene_resets_zoom(view: NodeView, scene: NodeScene) ->
     view.fit_all()
 
     assert view.zoom == pytest.approx(1)
+
+
+# Creation and deletion
+
+
+def test_create_operation_at_centers_and_selects_it(
+    scene: NodeScene, document: Document
+) -> None:
+    scene.node(CUT.id).setSelected(True)
+
+    operation_id = scene.create_operation_at(QPointF(500, 500))
+
+    assert operation_id is not None
+    operation = document.project.get_operation(operation_id)
+    assert operation.label == "Nouvelle opération"
+    assert scene.node(operation_id).center() == QPointF(500, 500)
+    assert scene.selected_operation_ids() == [operation_id]
+    assert document.undo_stack.undo_text == "Ajouter l'opération"
+
+
+def test_double_click_on_background_creates_an_operation(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    point = view.mapFromScene(QPointF(1000, 1000))
+
+    send_mouse(
+        view.viewport(),
+        QEvent.Type.MouseButtonDblClick,
+        point,
+        Qt.MouseButton.LeftButton,
+    )
+
+    assert len(document.project.operations) == 3
+
+
+def test_double_click_on_a_node_creates_nothing(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    point = view.mapFromScene(scene.node(CUT.id).center())
+
+    send_mouse(
+        view.viewport(),
+        QEvent.Type.MouseButtonDblClick,
+        point,
+        Qt.MouseButton.LeftButton,
+    )
+
+    assert len(document.project.operations) == 2
+
+
+def test_delete_selection_removes_operations_and_dependencies(
+    scene: NodeScene, document: Document
+) -> None:
+    scene.node(CUT.id).setSelected(True)
+    scene.node(WELD.id).setSelected(True)
+
+    scene.delete_selection()
+
+    assert document.project.operations == {}
+    assert scene.node_count == 0
+    assert scene.edge_count == 0
+    assert document.undo_stack.undo_text == "Supprimer les opérations"
+
+    document.undo_stack.undo()
+
+    assert scene.node_count == 2
+    assert scene.edge_count == 1
+    assert not document.is_modified
+
+
+def test_delete_without_selection_does_nothing(
+    scene: NodeScene, document: Document
+) -> None:
+    scene.delete_selection()
+
+    assert not document.is_modified
