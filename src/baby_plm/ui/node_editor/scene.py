@@ -24,10 +24,17 @@ from baby_plm.app import (
     move_operations,
     remove_operations,
     set_group_collapsed,
+    set_operations_type,
     ungroup_operation,
     ungroup_operations,
 )
-from baby_plm.domain import Dependency, OperationId, Position, Project
+from baby_plm.domain import (
+    Dependency,
+    OperationId,
+    OperationTypeId,
+    Position,
+    Project,
+)
 from baby_plm.ui import strings
 from baby_plm.ui.node_editor import style
 from baby_plm.ui.node_editor.edge_item import DependencyEdge
@@ -385,6 +392,36 @@ class NodeScene(QGraphicsScene):
         for child in children:
             self._items[child].setSelected(True)
 
+    # Operation type
+
+    def set_selection_type(self, type_id: OperationTypeId) -> None:
+        """Give the type to the selected operations, as one history entry."""
+        if self._document is not None:
+            set_operations_type(
+                self._document.undo_stack, self.selected_operation_ids(), type_id
+            )
+
+    def add_type_menu(self, menu: QMenu) -> QMenu:
+        """Add the « Type » submenu setting the type of the selection."""
+        type_menu = menu.addMenu(strings.MENU_OPERATION_TYPE)
+        if self._document is None:
+            return type_menu
+        project = self._document.project
+        selected = {
+            project.operations[o].type_id for o in self.selected_operation_ids()
+        }
+        for operation_type in project.operation_types.values():
+            action = type_menu.addAction(
+                strings.type_entry(operation_type.name, operation_type.prefix)
+            )
+            action.setCheckable(True)
+            action.setChecked(selected == {operation_type.id})
+            type_id = operation_type.id
+            action.triggered.connect(
+                lambda _=False, t=type_id: self.set_selection_type(t)
+            )
+        return type_menu
+
     # Creation and deletion
 
     def create_operation_at(self, center: QPointF) -> OperationId | None:
@@ -441,6 +478,7 @@ class NodeScene(QGraphicsScene):
         ungroup.setShortcut(UNGROUP_SHORTCUT)
         ungroup.setEnabled(self.can_ungroup_selection())
         ungroup.triggered.connect(self.ungroup_selection)
+        self.add_type_menu(menu)
         group_id = item.operation_id
         if self._document is not None and self._document.project.is_group(group_id):
             text = (

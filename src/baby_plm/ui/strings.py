@@ -34,6 +34,36 @@ NEW_OPERATION_LABEL = "Nouvelle opération"
 OPEN_ERROR_TITLE = "Impossible d'ouvrir le projet"
 SAVE_ERROR_TITLE = "Impossible d'enregistrer le projet"
 
+# Operation types
+MENU_PROJECT = "&Projet"
+ACTION_OPERATION_TYPES = "&Types d'opération…"
+MENU_OPERATION_TYPE = "&Type"
+OPERATION_TYPES_TITLE = "Types d'opération"
+OPERATION_TYPES_HELP = (
+    "Le préfixe donne le début du code des opérations. "
+    "Les types de base ne sont pas modifiables."
+)
+COLUMN_TYPE_NAME = "Nom"
+COLUMN_TYPE_PREFIX = "Préfixe"
+TYPE_NAME_LABEL = "&Nom :"
+TYPE_PREFIX_LABEL = "&Préfixe :"
+TYPE_ADD = "&Ajouter"
+TYPE_UPDATE = "&Modifier"
+TYPE_REMOVE = "&Supprimer"
+TYPE_CLOSE = "&Fermer"
+BUILT_IN_TYPE_TOOLTIP = "Type de base, non modifiable"
+ERROR_TYPE_NAME_EMPTY = "Le nom du type ne doit pas être vide."
+ERROR_TYPE_PREFIX_INVALID = (
+    "Le préfixe doit compter de 1 à {max_length} lettres majuscules, "
+    "sans accent (A à Z)."
+)
+ERROR_TYPE_PREFIX_USED = (
+    "Le préfixe « {prefix} » est déjà utilisé par le type « {name} »."
+)
+ERROR_TYPE_BUILT_IN = "Les types de base ne sont pas modifiables."
+ERROR_TYPE_UNKNOWN = "Ce type n'existe plus."
+ERROR_TYPE_GENERIC = "Modification impossible."
+
 
 def window_title(document_name: str) -> str:
     """Window title; ``[*]`` is where Qt shows the modified marker."""
@@ -48,3 +78,14 @@ def with_command(action: str, command_text: str) -> str:
 def group_size(count: int) -> str:
     """Number of operations in a collapsed group, e.g. « 3 op. »."""
     return f"{count} op."
+
+
+def type_in_use(name: str, count: int) -> str:
+    """Error shown when removing a type still given to operations."""
+    operations = "une opération" if count == 1 else f"{count} opérations"
+    return f"Le type « {name} » est encore utilisé par {operations}."
+
+
+def type_entry(name: str, prefix: str) -> str:
+    """Operation type in a menu, e.g. « Fabrication (OP) »."""
+    return f"{name} ({prefix})"
