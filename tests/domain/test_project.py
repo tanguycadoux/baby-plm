@@ -1,0 +1,196 @@
+"""Tests for the project aggregate."""
+
+from dataclasses import replace
+
+import pytest
+
+from baby_plm.domain import (
+    Dependency,
+    DuplicateDependencyError,
+    DuplicateOperationError,
+    Operation,
+    Position,
+    Project,
+    SelfDependencyError,
+    UnknownDependencyError,
+    UnknownOperationError,
+    new_operation_id,
+)
+
+
+@pytest.fixture
+def project() -> Project:
+    return Project("Frame")
+
+
+def add(project: Project, label: str, position: Position | None = None) -> Operation:
+    operation = Operation(label)
+    project.add_operation(operation, position)
+    return operation
+
+
+# Operations
+
+
+def test_new_project_is_empty(project: Project) -> None:
+    assert project.operations == {}
+    assert project.dependencies == ()
+    assert project.positions == {}
+
+
+def test_add_operation_keeps_insertion_order(project: Project) -> None:
+    cut = add(project, "Cut")
+    weld = add(project, "Weld")
+
+    assert list(project.operations.values()) == [cut, weld]
+
+
+def test_add_operation_with_position(project: Project) -> None:
+    cut = add(project, "Cut", Position(10, 20))
+
+    assert project.positions[cut.id] == Position(10, 20)
+
+
+def test_add_operation_twice_is_rejected(project: Project) -> None:
+    cut = add(project, "Cut")
+
+    with pytest.raises(DuplicateOperationError):
+        project.add_operation(cut)
+
+
+def test_operations_view_is_read_only(project: Project) -> None:
+    with pytest.raises(TypeError):
+        project.operations[new_operation_id()] = Operation("Cut")  # type: ignore[index]
+
+
+def test_get_unknown_operation_is_rejected(project: Project) -> None:
+    with pytest.raises(UnknownOperationError):
+        project.get_operation(new_operation_id())
+
+
+def test_update_operation_returns_previous_value(project: Project) -> None:
+    cut = add(project, "Cut")
+    edited = replace(cut, label="Laser cut")
+
+    previous = project.update_operation(edited)
+
+    assert previous == cut
+    assert project.get_operation(cut.id) == edited
+
+
+def test_update_unknown_operation_is_rejected(project: Project) -> None:
+    with pytest.raises(UnknownOperationError):
+        project.update_operation(Operation("Cut"))
+
+
+def test_remove_operation_removes_its_dependencies_and_position(
+    project: Project,
+) -> None:
+    cut = add(project, "Cut", Position(0, 0))
+    weld = add(project, "Weld")
+    paint = add(project, "Paint")
+    project.add_dependency(Dependency(cut.id, weld.id))
+    project.add_dependency(Dependency(weld.id, paint.id))
+
+    removed = project.remove_operation(weld.id)
+
+    assert weld.id not in project.operations
+    assert project.dependencies == ()
+    assert removed.operation == weld
+    assert set(removed.dependencies) == {
+        Dependency(cut.id, weld.id),
+        Dependency(weld.id, paint.id),
+    }
+    assert removed.position is None
+    assert project.positions == {cut.id: Position(0, 0)}
+
+
+def test_restore_operation_undoes_removal(project: Project) -> None:
+    cut = add(project, "Cut")
+    weld = add(project, "Weld", Position(5, 5))
+    project.add_dependency(Dependency(cut.id, weld.id))
+
+    project.restore_operation(project.remove_operation(weld.id))
+
+    assert project.get_operation(weld.id) == weld
+    assert project.dependencies == (Dependency(cut.id, weld.id),)
+    assert project.positions[weld.id] == Position(5, 5)
+
+
+def test_remove_unknown_operation_is_rejected(project: Project) -> None:
+    with pytest.raises(UnknownOperationError):
+        project.remove_operation(new_operation_id())
+
+
+# Dependencies
+
+
+def test_add_dependency(project: Project) -> None:
+    cut = add(project, "Cut")
+    weld = add(project, "Weld")
+
+    project.add_dependency(Dependency(cut.id, weld.id))
+
+    assert project.dependencies == (Dependency(cut.id, weld.id),)
+    assert project.predecessors(weld.id) == (cut.id,)
+    assert project.successors(cut.id) == (weld.id,)
+    assert project.predecessors(cut.id) == ()
+
+
+def test_dependency_on_unknown_operation_is_rejected(project: Project) -> None:
+    cut = add(project, "Cut")
+
+    with pytest.raises(UnknownOperationError):
+        project.add_dependency(Dependency(cut.id, new_operation_id()))
+    with pytest.raises(UnknownOperationError):
+        project.add_dependency(Dependency(new_operation_id(), cut.id))
+
+
+def test_self_dependency_is_rejected(project: Project) -> None:
+    cut = add(project, "Cut")
+
+    with pytest.raises(SelfDependencyError):
+        project.add_dependency(Dependency(cut.id, cut.id))
+
+
+def test_duplicate_dependency_is_rejected(project: Project) -> None:
+    cut = add(project, "Cut")
+    weld = add(project, "Weld")
+    project.add_dependency(Dependency(cut.id, weld.id))
+
+    with pytest.raises(DuplicateDependencyError):
+        project.add_dependency(Dependency(cut.id, weld.id))
+
+
+def test_remove_dependency(project: Project) -> None:
+    cut = add(project, "Cut")
+    weld = add(project, "Weld")
+    project.add_dependency(Dependency(cut.id, weld.id))
+
+    project.remove_dependency(Dependency(cut.id, weld.id))
+
+    assert project.dependencies == ()
+
+
+def test_remove_unknown_dependency_is_rejected(project: Project) -> None:
+    cut = add(project, "Cut")
+    weld = add(project, "Weld")
+
+    with pytest.raises(UnknownDependencyError):
+        project.remove_dependency(Dependency(cut.id, weld.id))
+
+
+# Layout
+
+
+def test_move_operation_returns_previous_position(project: Project) -> None:
+    cut = add(project, "Cut")
+
+    assert project.move_operation(cut.id, Position(1, 2)) is None
+    assert project.move_operation(cut.id, Position(3, 4)) == Position(1, 2)
+    assert project.positions[cut.id] == Position(3, 4)
+
+
+def test_move_unknown_operation_is_rejected(project: Project) -> None:
+    with pytest.raises(UnknownOperationError):
+        project.move_operation(new_operation_id(), Position(0, 0))
