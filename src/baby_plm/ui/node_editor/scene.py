@@ -3,17 +3,24 @@
 from collections.abc import Callable
 from typing import override
 
-from PySide6.QtCore import QPointF
-from PySide6.QtWidgets import QGraphicsScene, QGraphicsSceneMouseEvent, QWidget
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QTransform
+from PySide6.QtWidgets import (
+    QGraphicsScene,
+    QGraphicsSceneContextMenuEvent,
+    QGraphicsSceneMouseEvent,
+    QMenu,
+    QWidget,
+)
 
-from baby_plm.app import Document, MoveOperation
+from baby_plm.app import Document, create_operation, move_operations, remove_operations
 from baby_plm.domain import Dependency, OperationId, Position
+from baby_plm.ui import strings
 from baby_plm.ui.node_editor import style
 from baby_plm.ui.node_editor.edge_item import DependencyEdge
 from baby_plm.ui.node_editor.node_item import OperationNode
 
 SCENE_EXTENT = 20_000.0
-MOVE_SEVERAL_TEXT = "Déplacer les opérations"
 
 
 def default_position(index: int) -> Position:
@@ -25,9 +32,9 @@ def default_position(index: int) -> Position:
 class NodeScene(QGraphicsScene):
     """Keeps one node per operation and one arrow per dependency.
 
-    The scene never edits the project directly: moving nodes pushes
-    ``MoveOperation`` commands on the document's undo stack, and the scene
-    updates itself when the document notifies a change.
+    The scene never edits the project directly: creating, moving and
+    deleting nodes push commands on the document's undo stack, and the
+    scene updates itself when the document notifies a change.
     """
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -59,6 +66,10 @@ class NodeScene(QGraphicsScene):
 
     def edge(self, dependency: Dependency) -> DependencyEdge:
         return self._edges[dependency]
+
+    def selected_operation_ids(self) -> list[OperationId]:
+        """Selected operations, in project order."""
+        return [i for i, node in self._nodes.items() if node.isSelected()]
 
     @property
     def node_count(self) -> int:
@@ -131,19 +142,69 @@ class NodeScene(QGraphicsScene):
 
     def commit_moves(self) -> None:
         """Record the nodes moved since the last mouse press as one command."""
-        moves = [
-            MoveOperation(operation_id, Position(node.pos().x(), node.pos().y()))
+        moves = {
+            operation_id: Position(node.pos().x(), node.pos().y())
             for operation_id, node in self._nodes.items()
             if operation_id in self._press_positions
             and node.pos() != self._press_positions[operation_id]
-        ]
+        }
         self._press_positions = {}
-        if self._document is None or not moves:
+        if self._document is not None and moves:
+            move_operations(self._document.undo_stack, moves)
+
+    # Creation and deletion
+
+    def create_operation_at(self, center: QPointF) -> OperationId | None:
+        """Add an operation centered on ``center`` and select it."""
+        if self._document is None:
+            return None
+        top_left = Position(
+            center.x() - style.NODE_WIDTH / 2, center.y() - style.NODE_HEIGHT / 2
+        )
+        operation = create_operation(
+            self._document.undo_stack, strings.NEW_OPERATION_LABEL, top_left
+        )
+        self.clearSelection()
+        self._nodes[operation.id].setSelected(True)
+        return operation.id
+
+    def delete_selection(self) -> None:
+        """Remove the selected operations, with their dependencies."""
+        if self._document is not None:
+            remove_operations(self._document.undo_stack, self.selected_operation_ids())
+
+    @override
+    def mouseDoubleClickEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self._is_background(
+            event.scenePos()
+        ):
+            self.create_operation_at(event.scenePos())
+            event.accept()
             return
-        stack = self._document.undo_stack
-        if len(moves) == 1:
-            stack.push(moves[0])
-            return
-        with stack.macro(MOVE_SEVERAL_TEXT):
-            for move in moves:
-                stack.push(move)
+        super().mouseDoubleClickEvent(event)
+
+    @override
+    def contextMenuEvent(self, event: QGraphicsSceneContextMenuEvent) -> None:
+        position = event.scenePos()
+        node = self._node_at(position)
+        menu = QMenu()
+        if node is None:
+            create = menu.addAction(strings.ACTION_NEW_OPERATION)
+            create.triggered.connect(lambda: self.create_operation_at(position))
+        else:
+            if not node.isSelected():
+                self.clearSelection()
+                node.setSelected(True)
+            delete = menu.addAction(strings.ACTION_DELETE)
+            delete.triggered.connect(self.delete_selection)
+        menu.exec(event.screenPos())
+        event.accept()
+
+    def _node_at(self, position: QPointF) -> OperationNode | None:
+        for item in self.items(position):
+            if isinstance(item, OperationNode):
+                return item
+        return None
+
+    def _is_background(self, position: QPointF) -> bool:
+        return self.itemAt(position, QTransform()) is None

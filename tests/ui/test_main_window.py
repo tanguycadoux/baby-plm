@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence
 from pytestqt.qtbot import QtBot
 
@@ -286,3 +287,37 @@ def test_view_actions_change_the_zoom(window: MainWindow) -> None:
 
     window.actual_size_action.trigger()
     assert window.node_view.zoom == 1
+
+
+# Editing actions
+
+
+def test_new_operation_action_creates_a_selected_operation(window: MainWindow) -> None:
+    window.new_operation_action.trigger()
+
+    (operation_id,) = window.document.project.operations
+    assert window.node_scene.selected_operation_ids() == [operation_id]
+    assert window.isWindowModified()
+
+
+def test_delete_action_follows_the_selection(window: MainWindow) -> None:
+    assert not window.delete_action.isEnabled()
+
+    window.new_operation_action.trigger()
+    assert window.delete_action.isEnabled()
+
+    window.delete_action.trigger()
+    assert window.document.project.operations == {}
+    assert not window.delete_action.isEnabled()
+
+
+def test_editing_shortcuts_are_bound_to_the_node_editor(window: MainWindow) -> None:
+    # Key presses cannot be delivered to an inactive window on the offscreen
+    # platform: check the shortcut wiring instead.
+    for action, key in (
+        (window.delete_action, QKeySequence(QKeySequence.StandardKey.Delete)),
+        (window.new_operation_action, QKeySequence(Qt.Key.Key_Insert)),
+    ):
+        assert action.shortcut() == key
+        assert action.shortcutContext() == Qt.ShortcutContext.WidgetWithChildrenShortcut
+        assert action in window.node_view.actions()

@@ -10,6 +10,11 @@ from baby_plm.app.commands import (
     UpdateOperation,
 )
 from baby_plm.app.document import Document, with_project_extension
+from baby_plm.app.editing import (
+    create_operation,
+    move_operations,
+    remove_operations,
+)
 from baby_plm.app.undo_stack import Listener, UndoStack, UndoStackError
 
 __all__ = [
@@ -25,5 +30,8 @@ __all__ = [
     "UndoStack",
     "UndoStackError",
     "UpdateOperation",
+    "create_operation",
+    "move_operations",
+    "remove_operations",
     "with_project_extension",
 ]
