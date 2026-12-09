@@ -1,5 +1,7 @@
 """User-facing texts, grouped here to be translated later."""
 
+from baby_plm.app import LinkRefusal
+
 APP_NAME = "baby-plm"
 
 MENU_FILE = "&Fichier"
@@ -91,3 +93,17 @@ def type_in_use(name: str, count: int) -> str:
 def type_entry(name: str, prefix: str) -> str:
     """Operation type in a menu, e.g. « Fabrication (OP) »."""
     return f"{name} ({prefix})"
+
+
+# Links between operations
+LINK_REFUSALS = {
+    LinkRefusal.SELF: "Une opération ne peut pas dépendre d'elle-même",
+    LinkRefusal.NESTED: "Un groupe ne peut pas être relié à son contenu",
+    LinkRefusal.DUPLICATE: "Ces opérations sont déjà reliées",
+    LinkRefusal.CYCLE: "Cette liaison créerait une boucle",
+}
+
+
+def link_refusal(reason: LinkRefusal) -> str:
+    """Why a dependency dragged in the node editor is refused."""
+    return LINK_REFUSALS[reason]

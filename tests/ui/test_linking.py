@@ -1,0 +1,348 @@
+"""Tests for linking and unlinking operations with the mouse in the node editor."""
+
+import pytest
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QKeyEvent
+from PySide6.QtWidgets import QApplication
+from pytestqt.qtbot import QtBot
+
+from baby_plm.app import (
+    AddDependency,
+    AddOperation,
+    Document,
+    group_operations,
+    set_group_collapsed,
+)
+from baby_plm.domain import Dependency, Operation, OperationId, Position
+from baby_plm.ui.main_window import MainWindow
+from baby_plm.ui.node_editor import NodeScene, NodeView
+from baby_plm.ui.node_editor.operation_item import LinkHighlight, OperationItem
+from baby_plm.ui.prompts import SaveChoice
+from tests.ui.test_main_window import FakePrompts
+from tests.ui.test_node_editor import send_mouse
+
+DRILL = Operation("Drill")
+CUT = Operation("Cut")
+WELD = Operation("Weld")
+PAINT = Operation("Paint")
+
+Press = QEvent.Type.MouseButtonPress
+Move = QEvent.Type.MouseMove
+Release = QEvent.Type.MouseButtonRelease
+Left = Qt.MouseButton.LeftButton
+
+
+@pytest.fixture
+def document() -> Document:
+    """Drill -> [Cut -> Weld] -> Paint, the group being expanded."""
+    document = Document.new()
+    stack = document.undo_stack
+    stack.push(AddOperation(DRILL, Position(-300, 0)))
+    stack.push(AddOperation(CUT, Position(0, 0)))
+    stack.push(AddOperation(WELD, Position(300, 0)))
+    stack.push(AddOperation(PAINT, Position(600, 200)))
+    for upstream, downstream in ((DRILL, CUT), (CUT, WELD), (WELD, PAINT)):
+        stack.push(AddDependency(Dependency(upstream.id, downstream.id)))
+    group_operations(stack, [CUT.id, WELD.id])
+    stack.set_clean()
+    return document
+
+
+@pytest.fixture
+def group(document: Document) -> OperationId:
+    return document.project.parent_of(CUT.id) or pytest.fail("no group")
+
+
+@pytest.fixture
+def scene(qtbot: QtBot, document: Document) -> NodeScene:
+    scene = NodeScene()
+    scene.set_document(document)
+    return scene
+
+
+@pytest.fixture
+def view(qtbot: QtBot, scene: NodeScene) -> NodeView:
+    view = NodeView(scene)
+    qtbot.addWidget(view)
+    view.resize(1400, 700)
+    view.show()
+    view.fit_all()
+    return view
+
+
+def port_point(view: NodeView, item: OperationItem) -> QPoint:
+    return view.mapFromScene(item.port.scenePos())
+
+
+def center_point(view: NodeView, item: OperationItem) -> QPoint:
+    return view.mapFromScene(item.center())
+
+
+def start_link(view: NodeView, source: OperationItem, to: QPoint) -> None:
+    """Press on the source's port and move to ``to``, without releasing."""
+    viewport = view.viewport()
+    start = port_point(view, source)
+    send_mouse(viewport, Press, start, Left)
+    send_mouse(viewport, Move, start + QPoint(20, 0), Qt.MouseButton.NoButton)
+    send_mouse(viewport, Move, to, Qt.MouseButton.NoButton)
+
+
+def drag_link(view: NodeView, source: OperationItem, to: QPoint) -> None:
+    start_link(view, source, to)
+    send_mouse(view.viewport(), Release, to, Left)
+
+
+# Linking
+
+
+def test_drag_from_port_to_node_links_operations(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    drag_link(view, scene.node(DRILL.id), center_point(view, scene.node(PAINT.id)))
+
+    assert document.project.dependencies[-1] == Dependency(DRILL.id, PAINT.id)
+    assert document.undo_stack.undo_text == "Relier les opérations"
+    assert not scene.is_linking
+    assert scene.edge(Dependency(DRILL.id, PAINT.id)) is not None
+
+
+def test_link_is_one_undo_entry(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    before = document.project.dependencies
+
+    drag_link(view, scene.node(DRILL.id), center_point(view, scene.node(PAINT.id)))
+    document.undo_stack.undo()
+
+    assert document.project.dependencies == before
+    assert document.is_modified is False
+
+
+def test_drag_from_port_does_not_move_or_select(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    drill = scene.node(DRILL.id)
+    position = drill.pos()
+
+    drag_link(view, drill, view.mapFromScene(QPointF(-300, 400)))
+
+    assert drill.pos() == position
+    assert not drill.isSelected()
+    assert not document.is_modified
+
+
+def test_drop_on_empty_space_does_nothing(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    drag_link(view, scene.node(DRILL.id), view.mapFromScene(QPointF(-300, 400)))
+
+    assert not document.is_modified
+    assert not scene.is_linking
+
+
+def test_valid_target_is_outlined_in_green(view: NodeView, scene: NodeScene) -> None:
+    paint = scene.node(PAINT.id)
+
+    start_link(view, scene.node(DRILL.id), center_point(view, paint))
+
+    assert scene.is_linking
+    assert paint.highlight is LinkHighlight.VALID
+    send_mouse(view.viewport(), Move, view.mapFromScene(QPointF(-300, 400)), Left)
+    assert paint.highlight is None
+
+
+def test_cycle_is_outlined_in_red_and_refused(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    drill = scene.node(DRILL.id)
+    target = center_point(view, drill)
+
+    start_link(view, scene.node(PAINT.id), target)
+
+    assert drill.highlight is LinkHighlight.INVALID
+    send_mouse(view.viewport(), Release, target, Left)
+    assert not document.is_modified
+    assert drill.highlight is None
+
+
+def test_duplicate_is_refused(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    weld = scene.node(WELD.id)
+
+    start_link(view, scene.node(CUT.id), center_point(view, weld))
+
+    assert weld.highlight is LinkHighlight.INVALID
+    send_mouse(view.viewport(), Release, center_point(view, weld), Left)
+    assert not document.is_modified
+
+
+def test_source_itself_is_not_outlined(view: NodeView, scene: NodeScene) -> None:
+    drill = scene.node(DRILL.id)
+
+    start_link(view, drill, center_point(view, drill))
+
+    assert drill.highlight is None
+
+
+def test_escape_cancels_the_link(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    paint = scene.node(PAINT.id)
+    start_link(view, scene.node(DRILL.id), center_point(view, paint))
+
+    QApplication.sendEvent(
+        view.viewport(),
+        QKeyEvent(
+            QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier
+        ),
+    )
+    send_mouse(view.viewport(), Release, center_point(view, paint), Left)
+
+    assert not scene.is_linking
+    assert paint.highlight is None
+    assert not document.is_modified
+
+
+# Links and groups
+
+
+def test_link_to_an_expanded_group_links_the_group(
+    view: NodeView, scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    frame = scene.frame(group)
+    title = view.mapFromScene(frame.mapToScene(frame.title_rect().center()))
+
+    drag_link(view, scene.node(PAINT.id), title)
+
+    # Paint follows Weld, which is in the group: a cycle.
+    assert not document.is_modified
+    drag_link(view, scene.node(DRILL.id), title)
+    assert document.project.dependencies[-1] == Dependency(DRILL.id, group)
+
+
+def test_link_from_a_group_to_its_content_is_refused(
+    view: NodeView, scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    cut = scene.node(CUT.id)
+
+    start_link(view, scene.frame(group), center_point(view, cut))
+
+    assert cut.highlight is LinkHighlight.INVALID
+    send_mouse(view.viewport(), Release, center_point(view, cut), Left)
+    assert not document.is_modified
+
+
+def test_link_across_levels(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    drag_link(view, scene.node(WELD.id), center_point(view, scene.node(PAINT.id)))
+    assert not document.is_modified  # already linked
+
+    drag_link(view, scene.node(DRILL.id), center_point(view, scene.node(WELD.id)))
+
+    assert document.project.dependencies[-1] == Dependency(DRILL.id, WELD.id)
+
+
+def test_link_from_a_collapsed_group(
+    view: NodeView, scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    set_group_collapsed(document.undo_stack, group, True, Position(0, 0))
+    drill = Operation("Drill again")
+    document.undo_stack.push(AddOperation(drill, Position(300, 300)))
+
+    drag_link(view, scene.node(group), center_point(view, scene.node(drill.id)))
+
+    assert document.project.dependencies[-1] == Dependency(group, drill.id)
+
+
+# Selecting and deleting arrows
+
+
+def edge_point(view: NodeView, scene: NodeScene, dependency: Dependency) -> QPoint:
+    path = scene.edge(dependency).path()
+    return view.mapFromScene(path.pointAtPercent(0.3))
+
+
+def test_click_selects_an_arrow(view: NodeView, scene: NodeScene) -> None:
+    dependency = Dependency(WELD.id, PAINT.id)
+    point = edge_point(view, scene, dependency)
+
+    send_mouse(view.viewport(), Press, point, Left)
+    send_mouse(view.viewport(), Release, point, Left)
+
+    assert scene.edge(dependency).isSelected()
+    assert scene.selected_dependencies() == [dependency]
+    assert scene.selected_operation_ids() == []
+    assert scene.has_selection()
+
+
+def test_click_near_an_arrow_selects_it(view: NodeView, scene: NodeScene) -> None:
+    dependency = Dependency(WELD.id, PAINT.id)
+    point = edge_point(view, scene, dependency) + QPoint(0, 4)
+
+    send_mouse(view.viewport(), Press, point, Left)
+
+    assert scene.edge(dependency).isSelected()
+
+
+def test_delete_selected_arrow(scene: NodeScene, document: Document) -> None:
+    dependency = Dependency(WELD.id, PAINT.id)
+    scene.edge(dependency).setSelected(True)
+
+    scene.delete_selection()
+
+    assert dependency not in document.project.dependencies
+    assert document.undo_stack.undo_text == "Délier les opérations"
+    document.undo_stack.undo()
+    assert dependency in document.project.dependencies
+
+
+def test_delete_arrows_and_operations_together(
+    scene: NodeScene, document: Document
+) -> None:
+    before = document.project.dependencies
+    scene.edge(Dependency(WELD.id, PAINT.id)).setSelected(True)
+    scene.node(DRILL.id).setSelected(True)
+
+    scene.delete_selection()
+
+    assert DRILL.id not in document.project.operations
+    assert document.project.dependencies == (Dependency(CUT.id, WELD.id),)
+    document.undo_stack.undo()
+    assert document.project.dependencies == before
+    assert DRILL.id in document.project.operations
+
+
+def test_deleting_a_merged_arrow_removes_all_its_dependencies(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    document.undo_stack.push(AddDependency(Dependency(DRILL.id, WELD.id)))
+    set_group_collapsed(document.undo_stack, group, True)
+    edge = scene.edge(Dependency(DRILL.id, CUT.id))
+    assert len(edge.dependencies) == 2
+
+    edge.setSelected(True)
+    scene.delete_selection()
+
+    # The arrows hidden in the group or leaving it are kept.
+    assert document.project.dependencies == (
+        Dependency(CUT.id, WELD.id),
+        Dependency(WELD.id, PAINT.id),
+    )
+
+
+def test_delete_action_follows_arrow_selection(qtbot: QtBot) -> None:
+    window = MainWindow(prompts=FakePrompts(save_choice=SaveChoice.DISCARD))
+    qtbot.addWidget(window)
+    stack = window.document.undo_stack
+    stack.push(AddOperation(CUT, Position(0, 0)))
+    stack.push(AddOperation(WELD, Position(300, 0)))
+    stack.push(AddDependency(Dependency(CUT.id, WELD.id)))
+    assert not window.delete_action.isEnabled()
+
+    window.node_scene.edge(Dependency(CUT.id, WELD.id)).setSelected(True)
+
+    assert window.delete_action.isEnabled()
+    window.delete_action.trigger()
+    assert window.document.project.dependencies == ()

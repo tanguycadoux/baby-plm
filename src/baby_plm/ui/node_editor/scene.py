@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import override
 
 from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QKeySequence, QTransform
+from PySide6.QtGui import QKeyEvent, QKeySequence, QTransform
 from PySide6.QtWidgets import (
     QGraphicsItem,
     QGraphicsScene,
@@ -21,8 +21,10 @@ from baby_plm.app import (
     can_ungroup_operations,
     create_operation,
     group_operations,
+    link_operations,
+    link_refusal,
     move_operations,
-    remove_operations,
+    remove_elements,
     set_group_collapsed,
     set_operations_type,
     ungroup_operation,
@@ -37,10 +39,14 @@ from baby_plm.domain import (
 )
 from baby_plm.ui import strings
 from baby_plm.ui.node_editor import style
-from baby_plm.ui.node_editor.edge_item import DependencyEdge
+from baby_plm.ui.node_editor.edge_item import DependencyEdge, LinkPreview
 from baby_plm.ui.node_editor.frame_item import GroupFrame
 from baby_plm.ui.node_editor.node_item import OperationNode
-from baby_plm.ui.node_editor.operation_item import OperationItem
+from baby_plm.ui.node_editor.operation_item import (
+    LinkHighlight,
+    LinkPort,
+    OperationItem,
+)
 
 SCENE_EXTENT = 20_000.0
 GROUP_SHORTCUT = QKeySequence("Ctrl+G")
@@ -90,6 +96,8 @@ class NodeScene(QGraphicsScene):
         self._edges: dict[EdgeKey, DependencyEdge] = {}
         self._edge_keys: dict[Dependency, EdgeKey] = {}
         self._press_positions: dict[OperationId, QPointF] = {}
+        self._link: LinkPreview | None = None
+        self._link_target: OperationItem | None = None
 
     def set_document(self, document: Document) -> None:
         """Show ``document`` and follow its changes."""
@@ -127,6 +135,25 @@ class NodeScene(QGraphicsScene):
     def edge(self, dependency: Dependency) -> DependencyEdge:
         """Arrow standing for the dependency."""
         return self._edges[self._edge_keys[dependency]]
+
+    def selected_dependencies(self) -> list[Dependency]:
+        """Dependencies of the selected arrows, in project order.
+
+        An arrow standing for several dependencies gives all of them.
+        """
+        if self._document is None:
+            return []
+        selected = {
+            d
+            for edge in self._edges.values()
+            if edge.isSelected()
+            for d in edge.dependencies
+        }
+        return [d for d in self._document.project.dependencies if d in selected]
+
+    def has_selection(self) -> bool:
+        """Whether operations or arrows are selected (something to delete)."""
+        return bool(self.selected_operation_ids() or self.selected_dependencies())
 
     def selected_operation_ids(self) -> list[OperationId]:
         """Selected operations, in project order."""
@@ -173,6 +200,8 @@ class NodeScene(QGraphicsScene):
         shown = representatives(project)
         self._sync_items(project, [o for o, r in shown.items() if o == r])
         self._sync_edges(project, shown)
+        if self._link is not None and self._link.source.scene() is not self:
+            self.cancel_link()
 
     def _sync_items(self, project: Project, visible: list[OperationId]) -> None:
         wanted = {o: self._is_frame(project, o) for o in visible}
@@ -259,6 +288,7 @@ class NodeScene(QGraphicsScene):
             self.addItem(edge)
 
     def _clear(self) -> None:
+        self.cancel_link()
         self.clear()
         self._items.clear()
         self._edges.clear()
@@ -269,8 +299,17 @@ class NodeScene(QGraphicsScene):
 
     @override
     def mousePressEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        if self._link is not None:  # another button pressed while linking
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton:
-            toggled = self._toggle_at(event.scenePos())
+            position = event.scenePos()
+            port = self._port_at(position)
+            if port is not None:
+                self.begin_link(port.owner.operation_id, position)
+                event.accept()
+                return
+            toggled = self._toggle_at(position)
             if toggled is not None:
                 self.toggle_collapsed(toggled)
                 event.accept()
@@ -279,7 +318,20 @@ class NodeScene(QGraphicsScene):
         self.begin_moves()
 
     @override
+    def mouseMoveEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        if self._link is not None:
+            self.drag_link(event.scenePos())
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    @override
     def mouseReleaseEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        if self._link is not None:
+            if event.button() == Qt.MouseButton.LeftButton:
+                self.end_link(event.scenePos())
+            event.accept()
+            return
         super().mouseReleaseEvent(event)
         self.commit_moves()
 
@@ -316,6 +368,90 @@ class NodeScene(QGraphicsScene):
         project = self._document.project
         index = list(project.operations).index(operation_id)
         return _position(project, operation_id, index)
+
+    # Links
+
+    @property
+    def is_linking(self) -> bool:
+        """Whether a dependency is being dragged from a port."""
+        return self._link is not None
+
+    def begin_link(self, source_id: OperationId, position: QPointF) -> None:
+        """Start dragging a dependency from the operation's port."""
+        self.cancel_link()
+        source = self._items.get(source_id)
+        if source is None:
+            return
+        self._link = LinkPreview(source)
+        self.addItem(self._link)
+        self.drag_link(position)
+
+    def drag_link(self, position: QPointF) -> None:
+        """Move the dragged arrow to ``position`` and outline the target under it.
+
+        The target is green if the dependency is allowed, red otherwise
+        with the reason next to the mouse. The source itself stays as it
+        is: the drag starts on it.
+        """
+        if self._link is None or self._document is None:
+            return
+        self._link.follow(position)
+        source_id = self._link.source.operation_id
+        target = self._item_at(position)
+        if target is None or target.operation_id == source_id:
+            self._set_link_target(None, valid=False)
+            self._link.set_state(None, "")
+            return
+        refusal = link_refusal(self._document.project, source_id, target.operation_id)
+        self._set_link_target(target, valid=refusal is None)
+        if refusal is None:
+            self._link.set_state(True, "")
+        else:
+            self._link.set_state(False, strings.link_refusal(refusal))
+
+    def end_link(self, position: QPointF) -> OperationId | None:
+        """Drop the dragged arrow at ``position``: link to the target if allowed.
+
+        Return the downstream operation when a dependency was added (one
+        history entry). A drop on empty space or on an invalid target adds
+        nothing.
+        """
+        if self._link is None or self._document is None:
+            return None
+        source_id = self._link.source.operation_id
+        self.cancel_link()
+        target = self._item_at(position)
+        if target is None:
+            return None
+        target_id = target.operation_id
+        if link_refusal(self._document.project, source_id, target_id) is not None:
+            return None
+        link_operations(self._document.undo_stack, source_id, target_id)
+        return target_id
+
+    def cancel_link(self) -> None:
+        """Stop dragging a dependency, without adding it."""
+        self._set_link_target(None, valid=False)
+        link, self._link = self._link, None
+        if link is not None and link.scene() is self:
+            self.removeItem(link)
+
+    def _set_link_target(self, target: OperationItem | None, valid: bool) -> None:
+        if self._link_target is not None and self._link_target is not target:
+            self._link_target.set_highlight(None)
+        self._link_target = target
+        if target is not None:
+            target.set_highlight(
+                LinkHighlight.VALID if valid else LinkHighlight.INVALID
+            )
+
+    @override
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if self._link is not None and event.key() == Qt.Key.Key_Escape:
+            self.cancel_link()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     # Groups
 
@@ -428,9 +564,17 @@ class NodeScene(QGraphicsScene):
         return operation.id
 
     def delete_selection(self) -> None:
-        """Remove the selected operations, with their dependencies."""
+        """Remove the selected operations and arrows, as one history entry.
+
+        Removing an operation removes its dependencies; removing an arrow
+        removes every dependency it stands for.
+        """
         if self._document is not None:
-            remove_operations(self._document.undo_stack, self.selected_operation_ids())
+            remove_elements(
+                self._document.undo_stack,
+                self.selected_operation_ids(),
+                self.selected_dependencies(),
+            )
 
     @override
     def mouseDoubleClickEvent(self, event: QGraphicsSceneMouseEvent) -> None:
@@ -444,10 +588,20 @@ class NodeScene(QGraphicsScene):
 
     @override
     def contextMenuEvent(self, event: QGraphicsSceneContextMenuEvent) -> None:
+        if self._link is not None:
+            event.accept()
+            return
         position = event.scenePos()
-        item = self._item_at(position)
+        edge = self._edge_at(position)
+        item = self._item_at(position) if edge is None else None
         menu = QMenu()
-        if item is None:
+        if edge is not None:
+            if not edge.isSelected():
+                self.clearSelection()
+                edge.setSelected(True)
+            delete = menu.addAction(strings.ACTION_DELETE)
+            delete.triggered.connect(self.delete_selection)
+        elif item is None:
             create = menu.addAction(strings.ACTION_NEW_OPERATION)
             create.triggered.connect(lambda: self.create_operation_at(position))
         else:
@@ -484,10 +638,33 @@ class NodeScene(QGraphicsScene):
         delete.triggered.connect(self.delete_selection)
 
     def _item_at(self, position: QPointF) -> OperationItem | None:
-        """Topmost operation item at ``position``."""
+        """Topmost operation item at ``position`` (a port stands for its item)."""
         for item in self.items(position):
+            if isinstance(item, LinkPort):
+                return item.owner
             if isinstance(item, OperationItem):
                 return item
+        return None
+
+    def _port_at(self, position: QPointF) -> LinkPort | None:
+        """Port at ``position``, unless an operation item covers it.
+
+        Arrows are ignored: they start right at the ports.
+        """
+        for item in self.items(position):
+            if isinstance(item, LinkPort):
+                return item
+            if isinstance(item, OperationItem):
+                return None
+        return None
+
+    def _edge_at(self, position: QPointF) -> DependencyEdge | None:
+        """Arrow at ``position``, unless an operation item or a port covers it."""
+        for item in self.items(position):
+            if isinstance(item, DependencyEdge):
+                return item
+            if isinstance(item, OperationItem | LinkPort):
+                return None
         return None
 
     def _toggle_at(self, position: QPointF) -> OperationId | None:

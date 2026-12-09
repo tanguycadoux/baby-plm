@@ -1,7 +1,8 @@
 """Editing operations that may span several commands."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 
+from baby_plm.app.command import Command
 from baby_plm.app.commands import (
     AddDependency,
     AddOperation,
@@ -22,6 +23,8 @@ from baby_plm.domain import (
 )
 
 REMOVE_SEVERAL_TEXT = "Supprimer les opérations"
+UNLINK_SEVERAL_TEXT = "Délier les opérations"
+REMOVE_SELECTION_TEXT = "Supprimer la sélection"
 MOVE_SEVERAL_TEXT = "Déplacer les opérations"
 GROUP_TEXT = "Grouper les opérations"
 UNGROUP_TEXT = "Sortir du groupe"
@@ -47,9 +50,42 @@ def remove_operations(stack: UndoStack, operation_ids: Collection[OperationId]) 
     Removing a group removes its content: operations nested in another
     removed one are skipped.
     """
-    roots = _outermost(stack.project, operation_ids)
+    remove_elements(stack, operation_ids, ())
+
+
+def remove_elements(
+    stack: UndoStack,
+    operation_ids: Collection[OperationId],
+    dependencies: Collection[Dependency],
+) -> None:
+    """Remove operations and dependencies together, as one history entry.
+
+    Removing an operation removes its content and its dependencies:
+    operations nested in another removed one are skipped, and so are the
+    given dependencies that removed operations take away (or that no
+    longer exist). Nothing is recorded if there is nothing to remove.
+    """
+    project = stack.project
+    roots = _outermost(project, operation_ids)
+    removed = set(roots)
+    for root in roots:
+        removed.update(project.descendants_of(root))
+    existing = set(project.dependencies)
+    unlinks = [
+        RemoveDependency(dependency)
+        for dependency in dict.fromkeys(dependencies)  # ordered set
+        if dependency in existing
+        and dependency.upstream not in removed
+        and dependency.downstream not in removed
+    ]
     removals = [RemoveOperation(operation_id) for operation_id in roots]
-    _push_as_one(stack, removals, REMOVE_SEVERAL_TEXT)
+    if not unlinks:
+        text = REMOVE_SEVERAL_TEXT
+    elif not removals:
+        text = UNLINK_SEVERAL_TEXT
+    else:
+        text = REMOVE_SELECTION_TEXT
+    _push_as_one(stack, [*unlinks, *removals], text)
 
 
 def move_operations(stack: UndoStack, moves: Mapping[OperationId, Position]) -> None:
@@ -284,7 +320,7 @@ def _outermost(
 
 def _push_as_one(
     stack: UndoStack,
-    commands: list[RemoveOperation] | list[MoveOperation],
+    commands: Sequence[Command],
     several_text: str,
 ) -> None:
     if len(commands) == 1:

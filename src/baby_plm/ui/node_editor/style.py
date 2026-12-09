@@ -12,6 +12,14 @@ GRID_SPACING_X = NODE_WIDTH + 60.0
 GRID_SPACING_Y = NODE_HEIGHT + 60.0
 
 ARROW_SIZE = 10.0
+EDGE_WIDTH = 1.5
+EDGE_SELECTED_WIDTH = 3.0
+EDGE_HIT_WIDTH = 12.0
+"""Width of the band around an arrow where a click selects it."""
+
+PORT_RADIUS = 5.0
+PORT_HIT_RADIUS = 9.0
+"""Radius of the disc where a press starts a link, larger than the drawn port."""
 
 NODE_FILL = QColor("#ffffff")
 NODE_BORDER = QColor("#5f6b7a")
@@ -19,6 +27,13 @@ NODE_BORDER_SELECTED = QColor("#2f6fde")
 TEXT_PRIMARY = QColor("#1f2933")
 TEXT_SECONDARY = QColor("#6b7785")
 EDGE_COLOR = QColor("#5f6b7a")
+EDGE_SELECTED = QColor("#2f6fde")
+PORT_FILL = QColor("#ffffff")
+PORT_HOVER_FILL = QColor("#2f6fde")
+LINK_PREVIEW = QColor("#5f6b7a")
+LINK_VALID = QColor("#2e9d4f")
+LINK_INVALID = QColor("#d64545")
+LINK_HIGHLIGHT_WIDTH = 3.0
 SCENE_BACKGROUND = QColor("#f4f5f7")
 
 FRAME_PADDING = 16.0

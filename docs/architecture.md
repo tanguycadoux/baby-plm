@@ -158,6 +158,32 @@ nodale (une seule entrée d'historique).
     Sélectionner une opération cachée dans un groupe replié sélectionne,
     dans la vue nodale, le groupe replié qui la représente, sans le déplier.
 
+### Relier et délier à la souris
+
+- Chaque élément de la vue nodale (opération, groupe replié, cadre d'un
+  groupe déplié) porte un **port** : une pastille au milieu de son bord
+  droit. Glisser depuis ce port trace une flèche qui suit la souris ; la
+  relâcher sur un autre élément crée la dépendance « source → cible » (une
+  entrée d'historique). Un port distinct évite tout conflit avec le
+  déplacement des nœuds et la sélection au lasso, et ne dépend d'aucune
+  touche de modification (Alt+glisser est souvent pris par le gestionnaire
+  de fenêtres sous Linux).
+- Pendant le glisser, la cible survolée est entourée en **vert** si la
+  liaison est permise, en **rouge** sinon, avec la raison à côté de la
+  souris. Relâcher sur une cible refusée ou dans le vide ne fait rien ;
+  Échap annule. La source elle-même n'est pas entourée.
+- La règle est dans `app.link_refusal` (sans Qt) : refus d'une opération
+  vers elle-même, d'un doublon, d'une liaison entre un groupe et l'un de
+  ses descendants, et de tout cycle sur le graphe déplié
+  (`domain.would_create_cycle`). Viser le cadre d'un groupe déplié ou un
+  groupe replié relie le groupe lui-même.
+- Un clic sur une flèche (ou juste à côté) la sélectionne ; elle est alors
+  plus épaisse et bleue. Suppr, **Édition > Supprimer** ou le menu
+  contextuel suppriment ensemble les flèches et les opérations
+  sélectionnées, en une seule entrée d'historique
+  (`app.remove_elements`). Une flèche qui représente plusieurs dépendances
+  (vers un groupe replié) les supprime toutes.
+
 ### Codes automatiques
 
 > **En réflexion** : cette fonctionnalité est sortie du Jalon 1. La règle
