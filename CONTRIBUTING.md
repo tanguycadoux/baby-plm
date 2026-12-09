@@ -9,12 +9,26 @@
 - **Textes de l'interface** : en français. Ils sont regroupés pour pouvoir
   être traduits plus tard.
 
+## Issues et milestones
+
+- Tout travail part d'une **issue** GitHub, qui décrit le besoin et les
+  critères d'acceptation.
+- Les issues sont regroupées en **milestones**, une par jalon de la feuille de
+  route (voir le [README](README.md)).
+- Chaque issue porte un label de couche (`domain`, `scheduling`,
+  `persistence`, `app`, `ui`, `ci`) et un label de type (`enhancement`, `bug`,
+  `documentation`).
+- Une issue = une branche = une PR. La PR référence son issue (`Closes #12`),
+  qui se ferme ainsi à la fusion.
+- Une issue trop grosse pour une PR raisonnable est découpée en plusieurs
+  issues.
+
 ## Branches
 
 - `main` est toujours stable : l'application démarre et les tests passent.
 - On ne commite jamais directement sur `main`. Chaque évolution part sur sa
-  branche, préfixée selon le type :
-  `feat/node-editor`, `fix/cycle-detection`, `docs/roadmap`…
+  branche, préfixée selon le type et suivie du numéro d'issue :
+  `feat/12-node-editor`, `fix/31-cycle-detection`, `docs/4-roadmap`…
 - Une branche est fusionnée dans `main` par une **pull request**, une fois
   testée (CI verte et vérification manuelle si l'interface est concernée).
 - Fusion en **squash merge** : un commit par PR sur `main`. Le titre de la PR

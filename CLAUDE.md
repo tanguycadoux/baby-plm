@@ -5,7 +5,9 @@
 - Lire [`CONTRIBUTING.md`](CONTRIBUTING.md) (workflow, Conventional Commits,
   principes de code) et [`docs/architecture.md`](docs/architecture.md)
   (couches et règles de dépendance) avant de coder.
-- Une branche par évolution, fusion dans `main` par PR en squash merge, une
+- Tout travail part d'une issue rattachée à la milestone de son jalon ; la PR
+  la référence (`Closes #n`).
+- Une branche par issue, fusion dans `main` par PR en squash merge, une
   fois la CI verte. L'utilisateur autorise Claude à fusionner les PR.
 - Respecter les règles de dépendance entre couches : `domain` sans Qt ni I/O,
   pas de logique métier dans `ui`.
