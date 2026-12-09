@@ -9,12 +9,14 @@ from baby_plm.app.commands import (
     RemoveOperation,
     UpdateOperation,
 )
+from baby_plm.app.document import Document, with_project_extension
 from baby_plm.app.undo_stack import Listener, UndoStack, UndoStackError
 
 __all__ = [
     "AddDependency",
     "AddOperation",
     "Command",
+    "Document",
     "Listener",
     "MacroCommand",
     "MoveOperation",
@@ -23,4 +25,5 @@ __all__ = [
     "UndoStack",
     "UndoStackError",
     "UpdateOperation",
+    "with_project_extension",
 ]

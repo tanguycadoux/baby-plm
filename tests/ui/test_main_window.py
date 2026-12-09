@@ -1,0 +1,257 @@
+"""Tests for the main window, with faked dialogs."""
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+from PySide6.QtGui import QKeySequence
+from pytestqt.qtbot import QtBot
+
+from baby_plm.app import AddOperation, Document
+from baby_plm.domain import Operation
+from baby_plm.ui.main_window import MainWindow
+from baby_plm.ui.prompts import SaveChoice
+
+
+@dataclass
+class FakePrompts:
+    """Scripted answers to the dialogs, recording what was asked."""
+
+    save_choice: SaveChoice = SaveChoice.CANCEL
+    open_path: Path | None = None
+    save_path: Path | None = None
+    save_questions: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+
+    def ask_save_changes(self, document_name: str) -> SaveChoice:
+        self.save_questions.append(document_name)
+        return self.save_choice
+
+    def ask_open_path(self) -> Path | None:
+        return self.open_path
+
+    def ask_save_path(self, suggested: Path | None) -> Path | None:
+        return self.save_path
+
+    def show_error(self, title: str, message: str) -> None:
+        self.errors.append(title)
+
+
+@pytest.fixture
+def prompts() -> FakePrompts:
+    return FakePrompts()
+
+
+@pytest.fixture
+def window(qtbot: QtBot, prompts: FakePrompts) -> MainWindow:
+    window = MainWindow(prompts=prompts)
+    qtbot.addWidget(window)
+    return window
+
+
+def modify(window: MainWindow) -> Operation:
+    operation = Operation("Cut")
+    window.document.undo_stack.push(AddOperation(operation))
+    return operation
+
+
+def saved_file(tmp_path: Path) -> Path:
+    document = Document.new()
+    document.undo_stack.push(AddOperation(Operation("Weld")))
+    document.save_as(tmp_path / "saved.bplm")
+    return tmp_path / "saved.bplm"
+
+
+# Title and history actions
+
+
+def test_new_window_shows_untitled_unmodified_document(window: MainWindow) -> None:
+    assert window.windowTitle() == "Sans titre[*] — baby-plm"
+    assert not window.isWindowModified()
+    assert not window.undo_action.isEnabled()
+    assert not window.redo_action.isEnabled()
+
+
+def test_change_marks_window_modified_and_enables_undo(window: MainWindow) -> None:
+    modify(window)
+
+    assert window.isWindowModified()
+    assert window.undo_action.isEnabled()
+    assert window.undo_action.text() == "&Annuler Ajouter l'opération"
+
+
+def test_undo_and_redo_actions(window: MainWindow) -> None:
+    modify(window)
+
+    window.undo_action.trigger()
+
+    assert not window.isWindowModified()
+    assert window.redo_action.isEnabled()
+    assert window.redo_action.text() == "&Rétablir Ajouter l'opération"
+
+    window.redo_action.trigger()
+
+    assert window.isWindowModified()
+
+
+def test_redo_has_both_usual_shortcuts(window: MainWindow) -> None:
+    assert set(window.redo_action.shortcuts()) == {
+        QKeySequence("Ctrl+Y"),
+        QKeySequence("Ctrl+Shift+Z"),
+    }
+
+
+# Save
+
+
+def test_save_untitled_asks_for_a_file(
+    window: MainWindow, prompts: FakePrompts, tmp_path: Path
+) -> None:
+    modify(window)
+    prompts.save_path = tmp_path / "frame"
+
+    assert window.save_document()
+
+    assert window.document.path == tmp_path / "frame.bplm"
+    assert window.windowTitle() == "frame.bplm[*] — baby-plm"
+    assert not window.isWindowModified()
+
+
+def test_cancelled_save_dialog_saves_nothing(
+    window: MainWindow, prompts: FakePrompts
+) -> None:
+    modify(window)
+
+    assert not window.save_document()
+
+    assert window.isWindowModified()
+
+
+def test_save_error_is_reported(
+    window: MainWindow, prompts: FakePrompts, tmp_path: Path
+) -> None:
+    modify(window)
+    prompts.save_path = tmp_path / "missing-dir" / "frame.bplm"
+
+    assert not window.save_document()
+
+    assert prompts.errors == ["Impossible d'enregistrer le projet"]
+    assert window.isWindowModified()
+
+
+# New and open
+
+
+def test_new_without_changes_asks_nothing(
+    window: MainWindow, prompts: FakePrompts
+) -> None:
+    previous = window.document
+
+    window.new_document()
+
+    assert prompts.save_questions == []
+    assert window.document is not previous
+
+
+def test_new_with_changes_cancelled_keeps_document(
+    window: MainWindow, prompts: FakePrompts
+) -> None:
+    modify(window)
+    previous = window.document
+
+    window.new_document()
+
+    assert prompts.save_questions == ["Sans titre"]
+    assert window.document is previous
+
+
+def test_new_with_changes_discarded(window: MainWindow, prompts: FakePrompts) -> None:
+    modify(window)
+    prompts.save_choice = SaveChoice.DISCARD
+
+    window.new_document()
+
+    assert window.document.project.operations == {}
+    assert not window.isWindowModified()
+
+
+def test_new_with_changes_saved_first(
+    window: MainWindow, prompts: FakePrompts, tmp_path: Path
+) -> None:
+    operation = modify(window)
+    prompts.save_choice = SaveChoice.SAVE
+    prompts.save_path = tmp_path / "frame.bplm"
+
+    window.new_document()
+
+    assert window.document.path is None
+    assert operation.id in Document.open(tmp_path / "frame.bplm").project.operations
+
+
+def test_new_is_cancelled_when_save_fails(
+    window: MainWindow, prompts: FakePrompts
+) -> None:
+    modify(window)
+    previous = window.document
+    prompts.save_choice = SaveChoice.SAVE  # no save path given: save is cancelled
+
+    window.new_document()
+
+    assert window.document is previous
+
+
+def test_open_file(window: MainWindow, prompts: FakePrompts, tmp_path: Path) -> None:
+    prompts.open_path = saved_file(tmp_path)
+
+    window.open_document()
+
+    assert window.document.path == tmp_path / "saved.bplm"
+    assert len(window.document.project.operations) == 1
+    assert window.windowTitle() == "saved.bplm[*] — baby-plm"
+    assert not window.isWindowModified()
+
+
+def test_open_invalid_file_reports_error(
+    window: MainWindow, prompts: FakePrompts, tmp_path: Path
+) -> None:
+    previous = window.document
+    prompts.open_path = tmp_path / "broken.bplm"
+    prompts.open_path.write_bytes(b"not a zip")
+
+    window.open_document()
+
+    assert prompts.errors == ["Impossible d'ouvrir le projet"]
+    assert window.document is previous
+
+
+def test_history_actions_follow_the_new_document(
+    window: MainWindow, prompts: FakePrompts, tmp_path: Path
+) -> None:
+    prompts.open_path = saved_file(tmp_path)
+    window.open_document()
+
+    modify(window)
+
+    assert window.isWindowModified()
+    assert window.undo_action.isEnabled()
+
+
+# Close
+
+
+def test_close_with_changes_cancelled_keeps_window_open(
+    window: MainWindow, prompts: FakePrompts
+) -> None:
+    window.show()
+    modify(window)
+
+    assert not window.close()
+    assert window.isVisible()
+
+
+def test_close_with_changes_discarded(window: MainWindow, prompts: FakePrompts) -> None:
+    window.show()
+    modify(window)
+    prompts.save_choice = SaveChoice.DISCARD
+
+    assert window.close()
