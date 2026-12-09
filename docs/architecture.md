@@ -141,6 +141,32 @@ Règles, appliquées niveau par niveau (entre les enfants d'un même parent) :
    groupe sans son préfixe, suivi d'un point, chacun avec le préfixe de son
    propre type : le groupe `ASM2` contient `OP2.1`, `LOG2.2A`…
 
+Le calcul est la fonction pure `domain.compute_codes(projet)`, qui renvoie le
+code de chaque opération, à tous les niveaux. Précisions retenues :
+
+- **Projection** : une dépendance ne compte qu'au niveau où ses deux
+  extrémités ont des ancêtres différents (le premier en partant du haut).
+  Une dépendance vers un groupe ne touche donc pas le niveau de ses enfants.
+- **Lettres** : le graphe du niveau est découpé entre les opérations par
+  lesquelles passent tous les chemins (`OP1`, `OP5`, `LOG7` dans l'exemple) ;
+  entre deux d'entre elles, chaque partie indépendante est une branche. Une
+  jonction peut refermer plusieurs fourches imbriquées à la fois
+  (Perçage, Taraudage et Usinage vers Soudage), mais doit refermer **toutes**
+  les branches d'une fourche : une jonction partielle (deux branches d'une
+  fourche à trois qui se rejoignent avant les autres) relève de la règle de
+  secours. La position d'une branche est celle de sa première opération ;
+  les opérations sans position viennent après les autres, dans l'ordre du
+  projet. Au-delà de `Z`, les lettres continuent en `AA`, `AB`…
+- **Règle de secours** : elle s'applique à la partie concernée seulement,
+  c'est-à-dire la fourche entière (de son ouverture à sa jonction), en
+  gardant les lettres des branches qui l'englobent (`OP3BA`, `OP3BB`…).
+- **Dépendances ignorées** : une dépendance redondante (déjà impliquée par
+  un chemin plus long) ne crée pas de branche ; une dépendance qui ferme un
+  cycle, y compris un cycle créé par la projection (sous-groupes A et B avec
+  A1 → B1 et B2 → A2), est ignorée. Elle est trouvée par un parcours en
+  profondeur dans l'ordre de position à l'écran. Le calcul ne lève donc
+  jamais d'exception.
+
 ## Format de fichier
 
 Un projet = un fichier `.bplm`, qui est une archive zip contenant :

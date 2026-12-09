@@ -1,5 +1,6 @@
 """Pure business model: no Qt, no I/O."""
 
+from baby_plm.domain.codes import compute_codes
 from baby_plm.domain.dependency import Dependency
 from baby_plm.domain.duration_mode import DurationMode
 from baby_plm.domain.errors import (
@@ -82,6 +83,7 @@ __all__ = [
     "UnknownDependencyError",
     "UnknownOperationError",
     "UnknownOperationTypeError",
+    "compute_codes",
     "find_cycles",
     "find_isolated_operations",
     "is_built_in_operation_type",
