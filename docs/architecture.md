@@ -106,7 +106,8 @@ nodale (une seule entrée d'historique).
   Dégrouper (Ctrl+Maj+G) sort les opérations sélectionnées de leur groupe.
   Dissoudre un groupe (menu contextuel) le supprime et remonte tous ses
   enfants d'un niveau. Les trois sont annulables.
-- **Grouper** crée un groupe de type Assemblage, libellé « Nouveau groupe »,
+- **Grouper** crée un groupe du type par défaut (Fabrication, `OP`, modifiable
+  ensuite), libellé « Nouveau groupe »,
   qui prend la place des opérations groupées : il est placé dans leur parent,
   au rang de la première d'entre elles dans l'ordre des opérations, et
   positionné au coin supérieur gauche de leurs positions. Les dépendances ne
