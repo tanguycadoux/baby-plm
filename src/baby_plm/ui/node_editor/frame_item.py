@@ -23,6 +23,7 @@ class GroupFrame(OperationItem):
         super().__init__(operation)
         self._rect = QRectF(0, 0, style.NODE_WIDTH, style.NODE_HEIGHT)
         self.setZValue(-1)
+        self.place_ports()
 
     def update_geometry(self) -> None:
         """Fit the frame to its child items."""
@@ -31,6 +32,7 @@ class GroupFrame(OperationItem):
             return
         self.prepareGeometryChange()
         self._rect = rect
+        self.place_ports()
         self.adjust_edges()
         self.notify_parent()
 
@@ -76,7 +78,7 @@ class GroupFrame(OperationItem):
         painter.setBrush(style.FRAME_TITLE_FILL)
         painter.drawPath(outline.intersected(bar))
         pen = self.border_pen()
-        if not self.isSelected():
+        if not self.isSelected() and self.highlight is None:
             pen.setColor(style.FRAME_BORDER)
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)

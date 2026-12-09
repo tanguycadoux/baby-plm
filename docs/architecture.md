@@ -228,6 +228,47 @@ nodale (une seule entrée d'historique).
     affiche le panneau et place le focus sur son libellé.
   - Les images de l'opération (#12) viendront sous la description.
 
+### Relier et délier à la souris
+
+- Chaque élément de la vue nodale (opération, groupe replié, cadre d'un
+  groupe déplié) porte deux **ports** : une pastille d'**entrée** au milieu
+  de son bord gauche et une pastille de **sortie** au milieu de son bord
+  droit. Les ports ne s'affichent qu'au survol de leur élément, et sur
+  tous les éléments pendant qu'on glisse une liaison (le port où elle
+  s'accrocherait est alors rempli). Un port caché n'est pas cliquable.
+- Une flèche part du port de sortie de l'élément amont et arrive au port
+  d'entrée de l'élément aval (les éléments visibles qui représentent ses
+  extrémités). C'est une courbe de Bézier horizontale : elle quitte la
+  sortie vers la droite et entre dans l'entrée par la gauche, la pointe
+  sur le bord du port ; une liaison « à rebours » (aval à gauche de
+  l'amont) fait une boucle lisible.
+- Glisser depuis un port de **sortie** trace une flèche qui suit la
+  souris ; la relâcher sur un autre élément crée la dépendance « élément
+  glissé → élément visé ». Glisser depuis un port d'**entrée** relie dans
+  l'autre sens : l'élément visé devient le prédécesseur. Une seule entrée
+  d'historique. Des ports distincts évitent tout conflit avec le
+  déplacement des nœuds et la sélection au lasso, sans touche de
+  modification (Alt+glisser est souvent pris par le gestionnaire de
+  fenêtres sous Linux).
+- Pendant le glisser, la cible survolée est entourée en **vert** si la
+  liaison est permise, en **rouge** sinon, avec la raison à côté de la
+  souris ; sur une cible valide, la flèche s'accroche à son port. Relâcher
+  sur une cible refusée ou dans le vide ne fait rien ; Échap annule.
+  L'élément glissé lui-même n'est pas entouré.
+- La règle est dans `app.link_refusal` (sans Qt) : refus d'une opération
+  vers elle-même, d'un doublon, d'une liaison entre un groupe et l'un de
+  ses descendants, et de tout cycle sur le graphe déplié
+  (`domain.would_create_cycle`). Viser le cadre d'un groupe déplié ou un
+  groupe replié relie le groupe lui-même.
+- Seul un clic sur une flèche (ou juste à côté) la sélectionne ; elle est
+  alors plus épaisse et bleue. La sélection au lasso ne prend que les
+  nœuds et les cadres, jamais les flèches ; supprimer des opérations
+  supprime quand même leurs dépendances. Suppr, **Édition > Supprimer** ou le menu
+  contextuel suppriment ensemble les flèches et les opérations
+  sélectionnées, en une seule entrée d'historique
+  (`app.remove_elements`). Une flèche qui représente plusieurs dépendances
+  (vers un groupe replié) les supprime toutes.
+
 ### Codes automatiques
 
 > **En réflexion** : cette fonctionnalité est sortie du Jalon 1. La règle

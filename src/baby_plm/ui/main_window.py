@@ -245,7 +245,7 @@ class MainWindow(QMainWindow):
         self._refresh_selection_actions()
 
     def _refresh_selection_actions(self) -> None:
-        self.delete_action.setEnabled(bool(self.node_scene.selected_operation_ids()))
+        self.delete_action.setEnabled(self.node_scene.has_selection())
         self.group_action.setEnabled(self.node_scene.can_group_selection())
         self.ungroup_action.setEnabled(self.node_scene.can_ungroup_selection())
 

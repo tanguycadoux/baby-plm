@@ -26,6 +26,7 @@ class OperationNode(OperationItem):
         super().__init__(operation)
         self._group_size = group_size
         self.setZValue(1)
+        self.place_ports()
 
     @property
     def group_size(self) -> int | None:
