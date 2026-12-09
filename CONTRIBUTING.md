@@ -79,7 +79,8 @@ Un changement incompatible (le format de fichier, par exemple) se signale par
 
 ## Travail avec Claude
 
-- Claude peut fusionner les PR une fois la CI verte et la PR testée.
+- Claude ouvre les PR mais **ne les fusionne qu'avec l'accord explicite de
+  l'utilisateur**, donné pour chaque PR, une fois la CI verte.
 - Plusieurs agents peuvent travailler en parallèle, chacun sur sa branche et
   sur des périmètres disjoints (un module ou une couche par agent), pour
   limiter les conflits.
