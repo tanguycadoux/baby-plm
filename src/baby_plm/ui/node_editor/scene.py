@@ -18,12 +18,14 @@ from baby_plm.app import (
     Document,
     can_group_operations,
     can_ungroup_operation,
+    can_ungroup_operations,
     create_operation,
     group_operations,
     move_operations,
     remove_operations,
     set_group_collapsed,
     ungroup_operation,
+    ungroup_operations,
 )
 from baby_plm.domain import Dependency, OperationId, Position, Project
 from baby_plm.ui import strings
@@ -36,6 +38,7 @@ from baby_plm.ui.node_editor.operation_item import OperationItem
 SCENE_EXTENT = 20_000.0
 GROUP_SHORTCUT = QKeySequence("Ctrl+G")
 UNGROUP_SHORTCUT = QKeySequence("Ctrl+Shift+G")
+OUT_OF_FRAME_GAP = 40.0
 
 EdgeKey = tuple[OperationId, OperationId]
 
@@ -330,17 +333,52 @@ class NodeScene(QGraphicsScene):
 
     def can_ungroup_selection(self) -> bool:
         selection = self.selected_operation_ids()
-        return (
-            self._document is not None
-            and len(selection) == 1
-            and can_ungroup_operation(self._document.project, selection[0])
+        return self._document is not None and can_ungroup_operations(
+            self._document.project, selection
         )
 
     def ungroup_selection(self) -> None:
-        """Ungroup the selected group and select its former children."""
+        """Take the selected operations out of their group, one level up.
+
+        They are moved next to the group's frame, so that they do not seem
+        to still be in it; they stay selected.
+        """
         if self._document is None or not self.can_ungroup_selection():
             return
-        (group_id,) = self.selected_operation_ids()
+        selection = self.selected_operation_ids()
+        moves = self._out_of_frame_moves(selection)
+        ungroup_operations(self._document.undo_stack, selection, moves)
+
+    def _out_of_frame_moves(
+        self, selection: list[OperationId]
+    ) -> dict[OperationId, Position]:
+        """New positions stacking the selected items right of their group's frame."""
+        assert self._document is not None
+        project = self._document.project
+        chosen = set(selection)
+        outermost = [o for o in selection if chosen.isdisjoint(project.ancestors_of(o))]
+        group = project.parent_of(outermost[0])
+        assert group is not None
+        bounds = self._items[group].scene_rect()
+        target = QPointF(bounds.right() + OUT_OF_FRAME_GAP, bounds.top())
+        moves: dict[OperationId, Position] = {}
+        for operation_id in outermost:
+            rect = self._items[operation_id].scene_rect()
+            delta = target - rect.topLeft()
+            for moved in (operation_id, *project.descendants_of(operation_id)):
+                moves[moved] = _shifted(self._position_of(moved), delta)
+            target += QPointF(0, rect.height() + OUT_OF_FRAME_GAP / 2)
+        return moves
+
+    def can_dissolve_group(self, group_id: OperationId) -> bool:
+        return self._document is not None and can_ungroup_operation(
+            self._document.project, group_id
+        )
+
+    def dissolve_group(self, group_id: OperationId) -> None:
+        """Remove the group, lift its children one level and select them."""
+        if self._document is None or not self.can_dissolve_group(group_id):
+            return
         children = self._document.project.children_of(group_id)
         ungroup_operation(self._document.undo_stack, group_id)
         self.clearSelection()
@@ -374,11 +412,6 @@ class NodeScene(QGraphicsScene):
             position = event.scenePos()
             if self._is_background(position):
                 self.create_operation_at(position)
-                event.accept()
-                return
-            title = self._group_title_at(position)
-            if title is not None:
-                self.toggle_collapsed(title)
                 event.accept()
                 return
         super().mouseDoubleClickEvent(event)
@@ -417,6 +450,8 @@ class NodeScene(QGraphicsScene):
             )
             toggle = menu.addAction(text)
             toggle.triggered.connect(lambda: self.toggle_collapsed(group_id))
+            dissolve = menu.addAction(strings.ACTION_DISSOLVE)
+            dissolve.triggered.connect(lambda: self.dissolve_group(group_id))
         menu.addSeparator()
         delete = menu.addAction(strings.ACTION_DELETE)
         delete.triggered.connect(self.delete_selection)
@@ -432,13 +467,6 @@ class NodeScene(QGraphicsScene):
         """Group whose collapse/expand button is at ``position``."""
         item = self._item_at(position)
         if item is not None and item.toggle_contains(item.mapFromScene(position)):
-            return item.operation_id
-        return None
-
-    def _group_title_at(self, position: QPointF) -> OperationId | None:
-        """Group whose title is at ``position``."""
-        item = self._item_at(position)
-        if item is not None and item.title_contains(item.mapFromScene(position)):
             return item.operation_id
         return None
 

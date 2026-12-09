@@ -341,16 +341,21 @@ def test_group_and_ungroup_actions_follow_the_selection(window: MainWindow) -> N
     group = project.parent_of(first.id)
     assert group is not None
     assert project.children_of(group) == (first.id, second.id)
+    assert not window.ungroup_action.isEnabled()  # the group is at top level
+
+    scene.clearSelection()
+    scene.node(first.id).setSelected(True)
     assert window.ungroup_action.isEnabled()
 
     window.ungroup_action.trigger()
     assert project.parent_of(first.id) is None
+    assert project.children_of(group) == (second.id,)
+    assert scene.selected_operation_ids() == [first.id]
     assert not window.ungroup_action.isEnabled()
 
-    window.undo_action.trigger()  # the children, still selected, are grouped again
-    assert scene.selected_operation_ids() == [first.id, second.id]
-    assert window.group_action.isEnabled()
-    assert not window.ungroup_action.isEnabled()
+    window.undo_action.trigger()
+    assert project.parent_of(first.id) == group
+    assert window.ungroup_action.isEnabled()
 
 
 def test_group_actions_are_in_the_edit_menu(window: MainWindow) -> None:

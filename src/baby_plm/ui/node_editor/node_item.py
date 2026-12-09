@@ -12,7 +12,6 @@ from baby_plm.ui.formatting import format_duration
 from baby_plm.ui.node_editor import style
 from baby_plm.ui.node_editor.operation_item import OperationItem, toggle_rect
 
-TITLE_HEIGHT = 30.0
 BADGE_HEIGHT = 18.0
 
 
@@ -48,11 +47,6 @@ class OperationNode(OperationItem):
     @override
     def toggle_contains(self, point: QPointF) -> bool:
         return self.is_collapsed_group and self.toggle_rect().contains(point)
-
-    @override
-    def title_contains(self, point: QPointF) -> bool:
-        title = QRectF(0, 0, style.NODE_WIDTH, TITLE_HEIGHT)
-        return self.is_collapsed_group and title.contains(point)
 
     # QGraphicsItem
 

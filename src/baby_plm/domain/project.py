@@ -140,6 +140,19 @@ class Project:
         self._operations[operation.id] = operation
         return previous
 
+    def reorder_operation(self, operation_id: OperationId, index: int) -> int:
+        """Move the operation to ``index`` in the insertion order.
+
+        Return its previous index, so that the move can be undone. Only
+        the operation moves: its descendants keep their places.
+        """
+        self._require_operation(operation_id)
+        order = list(self._operations)
+        previous = order.index(operation_id)
+        operation = self._operations.pop(operation_id)
+        _insert(self._operations, operation_id, operation, index)
+        return previous
+
     def remove_operation(self, operation_id: OperationId) -> RemovedOperation:
         """Remove the operation and its descendants.
 

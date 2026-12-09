@@ -67,10 +67,6 @@ class OperationItem(QGraphicsItem):
         """Whether ``point`` (item coordinates) is on the collapse/expand button."""
         return False
 
-    def title_contains(self, point: QPointF) -> bool:
-        """Whether ``point`` (item coordinates) is on the title of a group."""
-        return False
-
     def child_geometry_changed(self) -> None:
         """Called when a child item moved; frames grow with their content."""
 

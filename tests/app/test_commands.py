@@ -13,6 +13,7 @@ from baby_plm.app import (
     MoveOperation,
     RemoveDependency,
     RemoveOperation,
+    ReorderOperation,
     SetCollapsed,
     SetParent,
     UpdateOperation,
@@ -153,6 +154,14 @@ def test_remove_dependency(project: Project) -> None:
     assert dependency not in project.dependencies
 
 
+def test_reorder_operation(project: Project) -> None:
+    command = ReorderOperation(CUT.id, 2)
+
+    assert_round_trip(project, command)
+    command.redo(project)
+    assert list(project.operations) == [WELD.id, PAINT.id, CUT.id]
+
+
 def test_set_collapsed(project: Project) -> None:
     command = SetCollapsed(CUT.id, True)
 
@@ -245,6 +254,7 @@ def test_other_commands_do_not_merge() -> None:
         (AddDependency(Dependency(CUT.id, WELD.id)), "Relier les opérations"),
         (RemoveDependency(Dependency(CUT.id, WELD.id)), "Délier les opérations"),
         (SetParent(CUT.id, None), "Changer le groupe de l'opération"),
+        (ReorderOperation(CUT.id, 0), "Réordonner l'opération"),
         (SetCollapsed(CUT.id, True), "Replier le groupe"),
         (SetCollapsed(CUT.id, False), "Déplier le groupe"),
     ],

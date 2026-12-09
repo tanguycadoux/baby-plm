@@ -206,7 +206,7 @@ def test_collapse_and_expand_buttons(
     assert not document.project.is_collapsed(group)
 
 
-def test_double_click_on_the_title_toggles_the_group(
+def test_double_click_on_a_group_title_does_not_toggle_it(
     view: NodeView, scene: NodeScene, document: Document, group: OperationId
 ) -> None:
     frame = scene.frame(group)
@@ -220,14 +220,15 @@ def test_double_click_on_the_title_toggles_the_group(
         Qt.MouseButton.LeftButton,
     )
 
-    assert document.project.is_collapsed(group)
+    assert not document.project.is_collapsed(group)
+    collapse(document, group)
     send_mouse(
         view.viewport(),
         QEvent.Type.MouseButtonDblClick,
         view.mapFromScene(scene.node(group).mapToScene(20, 15)),
         Qt.MouseButton.LeftButton,
     )
-    assert not document.project.is_collapsed(group)
+    assert document.project.is_collapsed(group)
 
 
 def test_double_click_inside_a_frame_does_nothing(
@@ -379,19 +380,77 @@ def test_operations_of_different_groups_cannot_be_grouped(
     assert not document.is_modified
 
 
-def test_ungroup_selection_selects_the_children(
+def test_ungroup_selection_takes_operations_out_of_the_frame(
     scene: NodeScene, document: Document, group: OperationId
 ) -> None:
-    select(scene, CUT.id)
-    assert not scene.can_ungroup_selection()
     select(scene, group)
+    assert not scene.can_ungroup_selection()  # the group is at top level
+    select(scene, CUT.id)
     assert scene.can_ungroup_selection()
+    bounds = scene.frame(group).scene_rect()
 
     scene.ungroup_selection()
 
+    project = document.project
+    assert project.parent_of(CUT.id) is None
+    assert project.children_of(group) == (WELD.id,)
+    node = scene.node(CUT.id)
+    assert node.parentItem() is None
+    assert node.scene_rect().left() > bounds.right()
+    assert not scene.frame(group).scene_rect().intersects(node.scene_rect())
+    assert scene.selected_operation_ids() == [CUT.id]
+    assert document.undo_stack.undo_text == "Sortir du groupe"
+
+    document.undo_stack.undo()
+    assert node.parentItem() is scene.frame(group)
+    assert node.scenePos() == QPointF(0, 0)
+    assert not document.is_modified
+
+
+def test_ungroup_several_operations_stacks_them(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    select(scene, CUT.id, WELD.id)
+
+    scene.ungroup_selection()
+
+    cut, weld = scene.node(CUT.id).scene_rect(), scene.node(WELD.id).scene_rect()
+    assert cut.left() == weld.left()
+    assert weld.top() > cut.bottom()
+    assert scene.frame_count == 0  # the group has no child left
+    assert scene.node(group).group_size is None
+
+
+def test_ungroup_a_subgroup_moves_its_content(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    inner = group_operations(document.undo_stack, [WELD.id])
+    select(scene, inner.id)
+    before = scene.frame(inner.id).scene_rect()
+
+    scene.ungroup_selection()
+
+    project = document.project
+    assert project.parent_of(inner.id) is None
+    after = scene.frame(inner.id).scene_rect()
+    assert after.size() == before.size()
+    assert scene.node(WELD.id).parentItem() is scene.frame(inner.id)
+    assert not scene.frame(group).scene_rect().intersects(after)
+
+
+def test_dissolve_group_selects_its_children(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    assert not scene.can_dissolve_group(CUT.id)
+    assert scene.can_dissolve_group(group)
+
+    scene.dissolve_group(group)
+
+    assert group not in document.project.operations
     assert scene.frame_count == 0
     assert scene.node(CUT.id).parentItem() is None
     assert scene.selected_operation_ids() == [CUT.id, WELD.id]
+    assert document.undo_stack.undo_text == "Dissoudre le groupe"
 
     document.undo_stack.undo()
     assert scene.node(CUT.id).parentItem() is scene.frame(group)

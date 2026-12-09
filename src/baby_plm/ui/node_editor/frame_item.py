@@ -47,10 +47,6 @@ class GroupFrame(OperationItem):
         return self.toggle_rect().contains(point)
 
     @override
-    def title_contains(self, point: QPointF) -> bool:
-        return self.title_rect().contains(point)
-
-    @override
     def child_geometry_changed(self) -> None:
         self.update_geometry()
 
