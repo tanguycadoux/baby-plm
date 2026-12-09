@@ -6,6 +6,7 @@ from typing import NewType
 from uuid import UUID, uuid4
 
 from baby_plm.domain.duration_mode import DurationMode
+from baby_plm.domain.operation_type import DEFAULT_OPERATION_TYPE_ID, OperationTypeId
 
 OperationId = NewType("OperationId", UUID)
 ImageRef = NewType("ImageRef", str)
@@ -32,6 +33,7 @@ class Operation:
     resource: str = ""
     images: tuple[ImageRef, ...] = ()
     duration_mode: DurationMode = DurationMode.MANUAL
+    type_id: OperationTypeId = DEFAULT_OPERATION_TYPE_ID
 
     def __post_init__(self) -> None:
         if self.estimated_duration is not None and self.estimated_duration < timedelta(

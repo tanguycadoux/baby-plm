@@ -3,12 +3,20 @@
 from dataclasses import dataclass
 from datetime import date
 
-from baby_plm.domain import Dependency, Operation, OperationId, Position, Project
+from baby_plm.domain import (
+    Dependency,
+    Operation,
+    OperationId,
+    OperationType,
+    Position,
+    Project,
+)
 
 
 @dataclass(frozen=True)
 class Snapshot:
-    """Project content, including the insertion order of operations and dependencies.
+    """Project content, including the insertion order of operations, dependencies
+    and operation types.
 
     Positions and parents are compared as mappings: their order carries no
     meaning (children are ordered by the operations' insertion order).
@@ -20,6 +28,7 @@ class Snapshot:
     dependencies: tuple[Dependency, ...]
     positions: dict[OperationId, Position]
     parents: dict[OperationId, OperationId | None]
+    operation_types: tuple[OperationType, ...]
 
 
 def snapshot(project: Project) -> Snapshot:
@@ -31,4 +40,5 @@ def snapshot(project: Project) -> Snapshot:
         dependencies=project.dependencies,
         positions=dict(project.positions),
         parents={o: project.parent_of(o) for o in project.operations},
+        operation_types=tuple(project.operation_types.values()),
     )

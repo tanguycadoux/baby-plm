@@ -8,16 +8,28 @@ from types import MappingProxyType
 from baby_plm.domain.dependency import Dependency
 from baby_plm.domain.errors import (
     AncestorDependencyError,
+    BuiltInOperationTypeError,
     DuplicateDependencyError,
     DuplicateOperationError,
+    DuplicateOperationTypeError,
+    DuplicatePrefixError,
     HierarchyCycleError,
+    OperationTypeInUseError,
     SelfDependencyError,
     UnknownDependencyError,
     UnknownOperationError,
+    UnknownOperationTypeError,
 )
 from baby_plm.domain.hierarchy import Hierarchy
 from baby_plm.domain.layout import Position
 from baby_plm.domain.operation import Operation, OperationId
+from baby_plm.domain.operation_type import (
+    BUILT_IN_OPERATION_TYPES,
+    OperationType,
+    OperationTypeId,
+    RemovedOperationType,
+    is_built_in_operation_type,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +89,9 @@ class Project:
         self._dependencies: dict[Dependency, None] = {}  # ordered set
         self._positions: dict[OperationId, Position] = {}
         self._hierarchy = Hierarchy()
+        self._operation_types: dict[OperationTypeId, OperationType] = {
+            t.id: t for t in BUILT_IN_OPERATION_TYPES
+        }
 
     # Operations
 
@@ -107,6 +122,7 @@ class Project:
             raise DuplicateOperationError(operation.id)
         if parent is not None:
             self._require_operation(parent)
+        self._require_operation_type(operation.type_id)
         _insert(self._operations, operation.id, operation, index)
         if position is not None:
             self._positions[operation.id] = position
@@ -115,6 +131,7 @@ class Project:
     def update_operation(self, operation: Operation) -> Operation:
         """Replace the operation with the same id and return the previous one."""
         previous = self.get_operation(operation.id)
+        self._require_operation_type(operation.type_id)
         self._operations[operation.id] = operation
         return previous
 
@@ -312,6 +329,78 @@ class Project:
     def _require_operation(self, operation_id: OperationId) -> None:
         if operation_id not in self._operations:
             raise UnknownOperationError(operation_id)
+
+    # Operation types
+
+    @property
+    def operation_types(self) -> Mapping[OperationTypeId, OperationType]:
+        """Read-only view of all types: built-in ones first, then custom ones."""
+        return MappingProxyType(self._operation_types)
+
+    @property
+    def custom_operation_types(self) -> tuple[OperationType, ...]:
+        """Types added to the project, in insertion order."""
+        return tuple(
+            t
+            for t in self._operation_types.values()
+            if not is_built_in_operation_type(t.id)
+        )
+
+    def get_operation_type(self, type_id: OperationTypeId) -> OperationType:
+        """Return the operation type, or raise ``UnknownOperationTypeError``."""
+        self._require_operation_type(type_id)
+        return self._operation_types[type_id]
+
+    def add_operation_type(
+        self, operation_type: OperationType, index: int | None = None
+    ) -> None:
+        """Add a custom operation type with a prefix not used by any other type.
+
+        The type is appended, or inserted at ``index`` among the custom
+        types (used to undo a removal exactly).
+        """
+        if operation_type.id in self._operation_types:
+            raise DuplicateOperationTypeError(operation_type.id)
+        self._require_free_prefix(operation_type)
+        if index is not None:
+            index += len(BUILT_IN_OPERATION_TYPES)
+        _insert(self._operation_types, operation_type.id, operation_type, index)
+
+    def update_operation_type(self, operation_type: OperationType) -> OperationType:
+        """Replace the custom type with the same id and return the previous one."""
+        previous = self._get_custom_operation_type(operation_type.id)
+        self._require_free_prefix(operation_type)
+        self._operation_types[operation_type.id] = operation_type
+        return previous
+
+    def remove_operation_type(self, type_id: OperationTypeId) -> RemovedOperationType:
+        """Remove a custom type that no operation uses."""
+        operation_type = self._get_custom_operation_type(type_id)
+        users = tuple(o.id for o in self._operations.values() if o.type_id == type_id)
+        if users:
+            raise OperationTypeInUseError(type_id, users)
+        index = self.custom_operation_types.index(operation_type)
+        del self._operation_types[type_id]
+        return RemovedOperationType(operation_type, index)
+
+    def restore_operation_type(self, removed: RemovedOperationType) -> None:
+        """Put back a type removed by ``remove_operation_type``, in place."""
+        self.add_operation_type(removed.operation_type, removed.index)
+
+    def _get_custom_operation_type(self, type_id: OperationTypeId) -> OperationType:
+        operation_type = self.get_operation_type(type_id)
+        if is_built_in_operation_type(type_id):
+            raise BuiltInOperationTypeError(type_id)
+        return operation_type
+
+    def _require_operation_type(self, type_id: OperationTypeId) -> None:
+        if type_id not in self._operation_types:
+            raise UnknownOperationTypeError(type_id)
+
+    def _require_free_prefix(self, operation_type: OperationType) -> None:
+        for other in self._operation_types.values():
+            if other.id != operation_type.id and other.prefix == operation_type.prefix:
+                raise DuplicatePrefixError(operation_type.prefix, other.id)
 
 
 def _insert[K, V](mapping: dict[K, V], key: K, value: V, index: int | None) -> None:
