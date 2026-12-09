@@ -12,6 +12,7 @@ from baby_plm.persistence import ProjectFileError
 from baby_plm.ui import strings
 from baby_plm.ui.node_editor import NodeScene, NodeView
 from baby_plm.ui.node_editor.scene import GROUP_SHORTCUT, UNGROUP_SHORTCUT
+from baby_plm.ui.operation_tree import OperationTreeDock
 from baby_plm.ui.prompts import Prompts, QtPrompts, SaveChoice
 
 DEFAULT_SIZE = (1280, 800)
@@ -35,6 +36,8 @@ class MainWindow(QMainWindow):
         self.node_scene = NodeScene(self)
         self.node_view = NodeView(self.node_scene, self)
         self.setCentralWidget(self.node_view)
+        self.operation_tree = OperationTreeDock(self.node_scene, self)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.operation_tree)
         self._create_actions()
         self._create_menus()
         self._set_document(document or Document.new())
@@ -85,6 +88,7 @@ class MainWindow(QMainWindow):
         if self._confirm_discard_changes():
             self._unsubscribe()
             self.node_scene.detach()
+            self.operation_tree.detach()
             event.accept()
         else:
             event.ignore()
@@ -178,6 +182,8 @@ class MainWindow(QMainWindow):
         view_menu.addActions([self.zoom_in_action, self.zoom_out_action])
         view_menu.addSeparator()
         view_menu.addActions([self.fit_all_action, self.actual_size_action])
+        view_menu.addSeparator()
+        view_menu.addAction(self.operation_tree.toggleViewAction())
 
     def _menu(self, title: str) -> QMenu:
         menu = self.menuBar().addMenu(title)
@@ -190,6 +196,7 @@ class MainWindow(QMainWindow):
         self._unsubscribe()
         self._document = document
         self.node_scene.set_document(document)  # synced before the actions
+        self.operation_tree.set_document(document)  # after the scene it follows
         self._unsubscribe = document.subscribe(self._refresh)
         self._refresh()
 

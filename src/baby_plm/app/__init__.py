@@ -29,6 +29,11 @@ from baby_plm.app.editing import (
     ungroup_operation,
     ungroup_operations,
 )
+from baby_plm.app.operation_tree import (
+    OperationTreeNode,
+    operation_tree,
+    ordered_children,
+)
 from baby_plm.app.undo_stack import Listener, UndoStack, UndoStackError
 
 __all__ = [
@@ -41,6 +46,7 @@ __all__ = [
     "Listener",
     "MacroCommand",
     "MoveOperation",
+    "OperationTreeNode",
     "RemoveDependency",
     "RemoveOperation",
     "RemoveOperationType",
@@ -57,6 +63,8 @@ __all__ = [
     "create_operation",
     "group_operations",
     "move_operations",
+    "operation_tree",
+    "ordered_children",
     "remove_operations",
     "set_group_collapsed",
     "ungroup_operation",

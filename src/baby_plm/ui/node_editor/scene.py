@@ -132,6 +132,19 @@ class NodeScene(QGraphicsScene):
             if operation_id in self._items and self._items[operation_id].isSelected()
         ]
 
+    def select_operations(self, operation_ids: list[OperationId]) -> None:
+        """Select exactly the items showing these operations.
+
+        An operation hidden in a collapsed group is shown by that group,
+        which is selected in its place: the groups stay as they are.
+        """
+        if self._document is None:
+            return
+        shown = representatives(self._document.project)
+        wanted = {shown[o] for o in operation_ids if o in shown}
+        for operation_id, item in self._items.items():
+            item.setSelected(operation_id in wanted)
+
     @property
     def node_count(self) -> int:
         return sum(isinstance(i, OperationNode) for i in self._items.values())
