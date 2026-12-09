@@ -9,7 +9,8 @@
   la référence (`Closes #n`).
 - Une branche par issue, fusion dans `main` par PR en squash merge, une
   fois la CI verte. **Ne jamais fusionner une PR sans
-  l'accord explicite de l'utilisateur pour cette PR.**
+  l'accord explicite de l'utilisateur pour cette PR.** Supprimer la branche
+  (locale et distante) une fois fusionnée.
 - Respecter les règles de dépendance entre couches : `domain` sans Qt ni I/O,
   pas de logique métier dans `ui`.
 - Avant de pousser : `uv run ruff check`, `uv run ruff format --check`,
