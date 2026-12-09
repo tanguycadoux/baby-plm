@@ -1,9 +1,9 @@
 # baby-plm
 
 Application de bureau pour concevoir des **gammes de fabrication** de projets
-unitaires. On les visualise en **graphe nodal** puis en **GANTT**, et on y
-ajoute plus tard une dimension **logistique** et un suivi **réel vs
-prévisionnel**.
+unitaires. On les visualise en **graphe nodal**, on les **présente** comme un
+diaporama, puis en **GANTT**, et on y ajoute plus tard une dimension
+**logistique** et un suivi **réel vs prévisionnel**.
 
 ## Contexte
 
@@ -37,28 +37,38 @@ baby-plm remplace ce support par un modèle de données structuré. Les vues
 - Enregistrer et ouvrir un projet dans un fichier.
 - Validation : détection des cycles, opérations orphelines.
 
-### Jalon 2 : GANTT
+### Jalon 2 : mode présentation
+- Ordre de présentation calculé depuis le graphe : chaque opération passe
+  après ses parents, et les branches parallèles sont déroulées l'une après
+  l'autre ou regroupées par niveau.
+- Diaporama en plein écran : titre, description et images de chaque étape.
+- Parcours « caméra » sur le graphe : zoom animé d'étape en étape.
+- Export PowerPoint (.pptx) pour diffuser sans l'application.
+
+### Jalon 3 : GANTT
 - Calcul du planning à partir des dépendances et des durées (au plus tôt).
 - Vue GANTT synchronisée avec le graphe : une même source, deux vues.
 - Date de début du projet, calendrier simple (jours ouvrés).
 
-### Jalon 3 : logistique
+### Jalon 4 : logistique
 - Lieux (atelier, zone, site…).
 - Une opération ou un assemblage est rattaché à un lieu ; les transferts
   entre lieux deviennent visibles (où doit être telle pièce, et à quel moment).
 
-### Jalon 4 : réel vs prévisionnel
+### Jalon 5 : réel vs prévisionnel
 - Saisie des dates réelles de début et de fin des opérations.
 - Figer un planning de référence (*baseline*).
 - Superposer le réel et le prévu dans le GANTT, avec les écarts.
 
 ### Plus tard (idées)
-- Export PDF / image des vues, pour diffuser sans l'application.
+- Export PDF / image des vues.
+- Ordre de présentation personnalisé, enregistré avec le projet.
 - Modèles d'opérations réutilisables.
 
 ## Stack technique
 
 - **Python 3.12+**, **PySide6** (Qt) pour l'interface.
+- **python-pptx** pour l'export PowerPoint.
 - Gestion de l'environnement : **uv**.
 - Qualité : **ruff** (lint et format), **mypy**, **pytest** (+ **pytest-qt**
   pour l'interface).

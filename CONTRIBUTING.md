@@ -16,7 +16,7 @@
 - Les issues sont regroupées en **milestones**, une par jalon de la feuille de
   route (voir le [README](README.md)).
 - Chaque issue porte un label de couche (`domain`, `scheduling`,
-  `persistence`, `app`, `ui`, `ci`) et un label de type (`enhancement`, `bug`,
+  `persistence`, `export`, `app`, `ui`, `ci`) et un label de type (`enhancement`, `bug`,
   `documentation`).
 - Une issue = une branche = une PR. La PR référence son issue (`Closes #12`),
   qui se ferme ainsi à la fusion.
