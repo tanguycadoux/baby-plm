@@ -2,15 +2,35 @@
 
 from baby_plm.domain.dependency import Dependency
 from baby_plm.domain.errors import (
+    BuiltInOperationTypeError,
     DomainError,
     DuplicateDependencyError,
     DuplicateOperationError,
+    DuplicateOperationTypeError,
+    DuplicatePrefixError,
+    InvalidOperationTypeNameError,
+    InvalidPrefixError,
+    OperationTypeInUseError,
     SelfDependencyError,
     UnknownDependencyError,
     UnknownOperationError,
+    UnknownOperationTypeError,
 )
 from baby_plm.domain.layout import Position
 from baby_plm.domain.operation import ImageRef, Operation, OperationId, new_operation_id
+from baby_plm.domain.operation_type import (
+    ASSEMBLY,
+    BUILT_IN_OPERATION_TYPES,
+    DEFAULT_OPERATION_TYPE_ID,
+    FABRICATION,
+    LOGISTICS,
+    PREFIX_MAX_LENGTH,
+    OperationType,
+    OperationTypeId,
+    RemovedOperationType,
+    is_built_in_operation_type,
+    new_operation_type_id,
+)
 from baby_plm.domain.project import Project, RemovedOperation
 from baby_plm.domain.validation import (
     CycleWarning,
@@ -23,25 +43,43 @@ from baby_plm.domain.validation import (
 )
 
 __all__ = [
+    "ASSEMBLY",
+    "BUILT_IN_OPERATION_TYPES",
+    "DEFAULT_OPERATION_TYPE_ID",
+    "FABRICATION",
+    "LOGISTICS",
+    "PREFIX_MAX_LENGTH",
+    "BuiltInOperationTypeError",
     "CycleWarning",
     "Dependency",
     "DomainError",
     "DuplicateDependencyError",
     "DuplicateOperationError",
+    "DuplicateOperationTypeError",
+    "DuplicatePrefixError",
     "GraphWarning",
     "ImageRef",
+    "InvalidOperationTypeNameError",
+    "InvalidPrefixError",
     "IsolatedOperationWarning",
     "Operation",
     "OperationId",
+    "OperationType",
+    "OperationTypeId",
+    "OperationTypeInUseError",
     "Position",
     "Project",
     "RemovedOperation",
+    "RemovedOperationType",
     "SelfDependencyError",
     "UnknownDependencyError",
     "UnknownOperationError",
+    "UnknownOperationTypeError",
     "find_cycles",
     "find_isolated_operations",
+    "is_built_in_operation_type",
     "new_operation_id",
+    "new_operation_type_id",
     "validate",
     "would_create_cycle",
 ]

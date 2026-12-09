@@ -47,3 +47,67 @@ class UnknownDependencyError(DomainError):
         super().__init__(f"Unknown dependency: {upstream_id} -> {downstream_id}")
         self.upstream_id = upstream_id
         self.downstream_id = downstream_id
+
+
+# Operation types
+
+
+class InvalidOperationTypeNameError(DomainError):
+    """The name of an operation type is empty."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"Operation type name must not be empty: {name!r}")
+        self.name = name
+
+
+class InvalidPrefixError(DomainError):
+    """A code prefix must be 1 to 6 uppercase ASCII letters."""
+
+    def __init__(self, prefix: str) -> None:
+        super().__init__(f"Invalid code prefix: {prefix!r}")
+        self.prefix = prefix
+
+
+class UnknownOperationTypeError(DomainError):
+    """The operation type does not belong to the project."""
+
+    def __init__(self, type_id: str) -> None:
+        super().__init__(f"Unknown operation type: {type_id}")
+        self.type_id = type_id
+
+
+class DuplicateOperationTypeError(DomainError):
+    """An operation type with the same id already belongs to the project."""
+
+    def __init__(self, type_id: str) -> None:
+        super().__init__(f"Operation type already exists: {type_id}")
+        self.type_id = type_id
+
+
+class DuplicatePrefixError(DomainError):
+    """Another operation type of the project already uses the prefix."""
+
+    def __init__(self, prefix: str, type_id: str) -> None:
+        super().__init__(f"Prefix {prefix!r} is already used by type {type_id}")
+        self.prefix = prefix
+        self.type_id = type_id
+        """Id of the type already using the prefix."""
+
+
+class BuiltInOperationTypeError(DomainError):
+    """Built-in operation types cannot be modified or removed."""
+
+    def __init__(self, type_id: str) -> None:
+        super().__init__(f"Built-in operation type cannot be changed: {type_id}")
+        self.type_id = type_id
+
+
+class OperationTypeInUseError(DomainError):
+    """The operation type cannot be removed while operations use it."""
+
+    def __init__(self, type_id: str, operation_ids: tuple[UUID, ...]) -> None:
+        super().__init__(
+            f"Operation type {type_id} is used by {len(operation_ids)} operation(s)"
+        )
+        self.type_id = type_id
+        self.operation_ids = operation_ids
