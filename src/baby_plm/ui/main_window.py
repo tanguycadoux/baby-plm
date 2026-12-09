@@ -45,6 +45,9 @@ class MainWindow(QMainWindow):
         self.addDockWidget(
             Qt.DockWidgetArea.RightDockWidgetArea, self.operation_details
         )
+        self.operation_tree.operations_selected.connect(
+            self.operation_details.show_operations
+        )
         self.node_scene.operation_activated.connect(self.open_operation_details)
         self._create_actions()
         self._create_menus()
@@ -98,6 +101,7 @@ class MainWindow(QMainWindow):
     def open_operation_details(self, operation_id: OperationId) -> None:
         """Select the operation alone and edit its label in the details panel."""
         self.node_scene.select_operations([operation_id])
+        self.operation_details.show_operations([operation_id])
         self.operation_details.edit(operation_id)
 
     # Qt events

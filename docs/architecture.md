@@ -194,8 +194,15 @@ nodale (une seule entrée d'historique).
     dans la vue nodale, le groupe replié qui la représente, sans le déplier.
 - **Fiche de l'opération** (panneau latéral « Détails de l'opération », à
   droite, masquable depuis le menu Affichage) : libellé, type, durée et
-  description de l'opération sélectionnée dans la vue nodale. Le poste
-  n'y figure pas pour l'instant.
+  description de l'opération sélectionnée. Le poste n'y figure pas pour
+  l'instant.
+  - Le panneau montre les opérations de la **dernière sélection faite par
+    l'utilisateur**, dans la vue nodale ou dans la liste. Une opération
+    cachée dans un groupe replié, sélectionnée dans la liste, est donc
+    affichée elle-même, même si la vue nodale sélectionne le groupe qui la
+    représente. La liste signale ses sélections par l'utilisateur
+    (`operations_selected`), pas celles où elle suit la vue nodale, ce qui
+    évite les boucles.
   - Sans sélection, ou avec plusieurs opérations sélectionnées, un texte
     remplace les champs (« Aucune opération sélectionnée »,
     « 3 opérations sélectionnées »).

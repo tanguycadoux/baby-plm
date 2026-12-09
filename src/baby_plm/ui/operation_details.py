@@ -52,7 +52,13 @@ class DescriptionEdit(QPlainTextEdit):
 
 
 class OperationDetailsDock(QDockWidget):
-    """Fields of the operation selected in the node editor.
+    """Fields of the operation the user selected last.
+
+    The panel shows the operations of the user's last selection action,
+    in the node editor (followed by itself) or in another view, which
+    passes them to ``show_operations``: an operation hidden in a collapsed
+    group, selected in the list, is shown itself, not the group standing
+    for it in the node editor.
 
     With no selection or several selected operations, a placeholder text
     replaces the fields. Each field is committed as one history entry when
@@ -71,6 +77,7 @@ class OperationDetailsDock(QDockWidget):
         self._document: Document | None = None
         self._unsubscribe: Callable[[], None] = lambda: None
         self._shown: OperationDetails | None = None
+        self._selection: list[OperationId] = []
         self._duration_error = False
         self.placeholder = QLabel(strings.NO_OPERATION_SELECTED)
         self.placeholder.setWordWrap(True)
@@ -80,7 +87,7 @@ class OperationDetailsDock(QDockWidget):
         self._pages.addWidget(self.placeholder)
         self._pages.addWidget(self._form)
         self.setWidget(self._pages)
-        scene.selectionChanged.connect(self.refresh)
+        scene.selectionChanged.connect(self._follow_scene)
 
     def set_document(self, document: Document) -> None:
         """Show the selection of ``document`` and follow its changes."""
@@ -88,7 +95,7 @@ class OperationDetailsDock(QDockWidget):
         self._document = document
         self._shown = None
         self._unsubscribe = document.subscribe(self.refresh)
-        self.refresh()
+        self._follow_scene()
 
     def detach(self) -> None:
         """Stop following the document."""
@@ -104,6 +111,11 @@ class OperationDetailsDock(QDockWidget):
     def has_duration_error(self) -> bool:
         """Whether the duration field holds text that is not a duration."""
         return self._duration_error
+
+    def show_operations(self, operation_ids: list[OperationId]) -> None:
+        """Show these operations, selected by the user in another view."""
+        self._selection = list(operation_ids)
+        self.refresh()
 
     def edit(self, operation_id: OperationId) -> None:
         """Show the panel and put the focus on the operation's label."""
@@ -153,9 +165,10 @@ class OperationDetailsDock(QDockWidget):
 
     def refresh(self) -> None:
         """Show the selected operation as it is in the project."""
-        if self._document is None or not isValid(self._scene):
-            return  # the scene also signals while it is being destroyed
-        selection = self._scene.selected_operation_ids()
+        if self._document is None:
+            return
+        operations = self._document.project.operations
+        selection = [o for o in self._selection if o in operations]
         if len(selection) != 1:
             self._show_placeholder(len(selection))
             return
@@ -166,6 +179,11 @@ class OperationDetailsDock(QDockWidget):
         self._show_texts(details, previous)
         self._show_type(details)
         self._show_duration(details, previous)
+
+    def _follow_scene(self) -> None:
+        if not isValid(self._scene):
+            return  # the scene also signals while it is being destroyed
+        self.show_operations(self._scene.selected_operation_ids())
 
     def _show_placeholder(self, count: int) -> None:
         self._shown = None

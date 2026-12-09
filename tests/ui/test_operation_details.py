@@ -13,6 +13,7 @@ from baby_plm.app import (
     AddOperation,
     Document,
     group_operations,
+    set_group_collapsed,
     set_operation_duration,
     set_operation_duration_mode,
 )
@@ -382,6 +383,66 @@ def test_switching_a_group_to_manual_duration(
     assert dock.duration_edit.text() == ""
     type_text(dock.duration_edit, "3 h")
     assert operation(document, group).estimated_duration == timedelta(hours=3)
+
+
+# Selection in the operation list
+
+
+def test_list_selection_of_a_hidden_operation_shows_it(
+    window: MainWindow,
+    dock: OperationDetailsDock,
+    document: Document,
+    group: OperationId,
+) -> None:
+    set_group_collapsed(document.undo_stack, group, True)
+
+    window.operation_tree.select_operations([CUT.id])
+
+    assert window.node_scene.selected_operation_ids() == [group]
+    assert dock.operation_id == CUT.id
+    assert dock.label_edit.text() == "Cut"
+
+
+def test_hidden_operation_stays_shown_after_editing_it(
+    window: MainWindow,
+    dock: OperationDetailsDock,
+    document: Document,
+    group: OperationId,
+) -> None:
+    set_group_collapsed(document.undo_stack, group, True)
+    window.operation_tree.select_operations([CUT.id])
+
+    type_text(dock.label_edit, "Saw")
+
+    assert operation(document, CUT.id).label == "Saw"
+    assert dock.operation_id == CUT.id
+
+
+def test_editor_selection_after_the_list_is_followed(
+    window: MainWindow,
+    dock: OperationDetailsDock,
+    document: Document,
+    group: OperationId,
+) -> None:
+    set_group_collapsed(document.undo_stack, group, True)
+    window.operation_tree.select_operations([CUT.id])
+
+    select(window, PAINT.id)
+
+    assert dock.operation_id == PAINT.id
+    window.operation_tree.select_operations([WELD.id])
+    assert dock.operation_id == WELD.id
+    window.node_scene.clearSelection()
+    assert dock.operation_id is None
+
+
+def test_several_operations_selected_in_the_list(
+    window: MainWindow, dock: OperationDetailsDock
+) -> None:
+    window.operation_tree.select_operations([CUT.id, PAINT.id])
+
+    assert dock.operation_id is None
+    assert dock.placeholder.text() == "2 opérations sélectionnées"
 
 
 # Document changes
