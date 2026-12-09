@@ -31,6 +31,8 @@ from baby_plm.domain import DurationMode, OperationId, OperationTypeId
 from baby_plm.ui import strings
 from baby_plm.ui.formatting import DurationFormatError, format_duration, parse_duration
 from baby_plm.ui.node_editor import NodeScene
+from baby_plm.ui.operation_images import OperationImagesWidget
+from baby_plm.ui.prompts import Prompts
 
 HELP_FONT_SCALE = 0.9
 ERROR_STYLE = "QLineEdit { background-color: #ffd6d6; }"
@@ -64,16 +66,20 @@ class OperationDetailsDock(QDockWidget):
     replaces the fields. Each field is committed as one history entry when
     its edit is finished (Enter or focus lost; the description on focus
     lost only); the type and the duration mode as soon as they are chosen.
+    The images are shown and edited by ``OperationImagesWidget``.
 
     The fields are refreshed after every change of the document (undo and
     redo included). A field that has the focus keeps the text being typed
     in it, unless that text was just committed.
     """
 
-    def __init__(self, scene: NodeScene, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, scene: NodeScene, prompts: Prompts, parent: QWidget | None = None
+    ) -> None:
         super().__init__(strings.OPERATION_DETAILS_TITLE, parent)
         self.setObjectName("operation_details")
         self._scene = scene
+        self._prompts = prompts
         self._document: Document | None = None
         self._unsubscribe: Callable[[], None] = lambda: None
         self._shown: OperationDetails | None = None
@@ -94,6 +100,7 @@ class OperationDetailsDock(QDockWidget):
         self._unsubscribe()
         self._document = document
         self._shown = None
+        self.images.set_document(document)
         self._unsubscribe = document.subscribe(self.refresh)
         self._follow_scene()
 
@@ -156,8 +163,12 @@ class OperationDetailsDock(QDockWidget):
         layout.addRow(strings.DETAILS_DURATION_MODE, self.mode_combo)
         layout.addRow(strings.DETAILS_DURATION, self.duration_edit)
         layout.addRow("", self.duration_help)
+        self.images = OperationImagesWidget(self._prompts)
         layout.addRow(strings.DETAILS_DESCRIPTION, self.description_edit)
-        # The images of the operation (#12) will come below the description.
+        layout.addRow(strings.DETAILS_IMAGES, self.images)
+        images_label = layout.labelForField(self.images)
+        if isinstance(images_label, QLabel):
+            images_label.setBuddy(self.images.list)
         # The resource (workstation) is kept in the model but not shown for now.
         self._layout = layout
 
@@ -179,6 +190,7 @@ class OperationDetailsDock(QDockWidget):
         self._show_texts(details, previous)
         self._show_type(details)
         self._show_duration(details, previous)
+        self.images.show_operation(details.id, details.label, details.images)
 
     def _follow_scene(self) -> None:
         if not isValid(self._scene):

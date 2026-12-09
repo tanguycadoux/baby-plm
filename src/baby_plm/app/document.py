@@ -50,8 +50,21 @@ class Document:
 
     @property
     def images(self) -> Mapping[ImageRef, bytes]:
-        """Bytes of the images referenced by the operations."""
+        """Bytes of the images, by reference.
+
+        The store holds the images of the opened file and every image
+        added since, even those no operation references any more (undo may
+        bring them back). Saving only writes the referenced ones.
+        """
         return MappingProxyType(self._images)
+
+    def store_image(self, ref: ImageRef, data: bytes) -> None:
+        """Keep the bytes of the image ``ref``, to be saved with the project.
+
+        Storing an image does not change the project: an operation must
+        reference it through a command.
+        """
+        self._images[ref] = data
 
     @property
     def path(self) -> Path | None:

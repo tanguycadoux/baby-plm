@@ -23,8 +23,10 @@ class FakePrompts:
     save_choice: SaveChoice = SaveChoice.CANCEL
     open_path: Path | None = None
     save_path: Path | None = None
+    image_paths: list[Path] = field(default_factory=list)
     save_questions: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    error_messages: list[str] = field(default_factory=list)
 
     def ask_save_changes(self, document_name: str) -> SaveChoice:
         self.save_questions.append(document_name)
@@ -36,8 +38,12 @@ class FakePrompts:
     def ask_save_path(self, suggested: Path | None) -> Path | None:
         return self.save_path
 
+    def ask_image_paths(self) -> list[Path]:
+        return self.image_paths
+
     def show_error(self, title: str, message: str) -> None:
         self.errors.append(title)
+        self.error_messages.append(message)
 
 
 @pytest.fixture

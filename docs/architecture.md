@@ -193,8 +193,8 @@ nodale (une seule entrée d'historique).
     Sélectionner une opération cachée dans un groupe replié sélectionne,
     dans la vue nodale, le groupe replié qui la représente, sans le déplier.
 - **Fiche de l'opération** (panneau latéral « Détails de l'opération », à
-  droite, masquable depuis le menu Affichage) : libellé, type, durée et
-  description de l'opération sélectionnée. Le poste n'y figure pas pour
+  droite, masquable depuis le menu Affichage) : libellé, type, durée,
+  description et images de l'opération sélectionnée. Le poste n'y figure pas pour
   l'instant.
   - Le panneau montre les opérations de la **dernière sélection faite par
     l'utilisateur**, dans la vue nodale ou dans la liste. Une opération
@@ -226,7 +226,33 @@ nodale (une seule entrée d'historique).
     sans Qt.
   - Double-cliquer sur une opération de la vue nodale la sélectionne,
     affiche le panneau et place le focus sur son libellé.
-  - Les images de l'opération (#12) viendront sous la description.
+  - Sous la description, les **images** de l'opération (captures, photos,
+    plans), en miniatures, dans l'ordre où elles ont été ajoutées :
+    - « Ajouter… » choisit un ou plusieurs fichiers ; on peut aussi
+      déposer des fichiers depuis le gestionnaire de fichiers sur la zone
+      des miniatures ;
+    - « Coller », ou Ctrl+V quand la zone des images a le focus, ajoute
+      l'image du presse-papiers (capture d'écran, image copiée) ou les
+      fichiers image copiés. Ctrl+V ailleurs (vue nodale) n'ajoute rien ;
+    - « Retirer », ou Suppr dans la zone des images, retire les images
+      sélectionnées ; le menu contextuel d'une miniature permet aussi de
+      l'agrandir ou de la déplacer avant / après ;
+    - un double-clic (ou Entrée) ouvre l'image agrandie dans une fenêtre,
+      ajustée à sa taille ; la molette zoome, un double-clic la réajuste ;
+    - formats acceptés : PNG, JPEG, GIF, BMP et WebP, reconnus à leurs
+      premiers octets (`app.image_format`) ; un fichier qui n'est pas une
+      image est signalé et ignoré, les autres sont ajoutés ;
+    - chaque action forme une seule entrée d'historique (« Ajouter une
+      image », « Ajouter des images », « Retirer l'image », « Déplacer
+      l'image »). Une image déjà présente dans l'opération n'est pas
+      ajoutée une seconde fois.
+  - Les octets des images sont gardés par le `Document`
+    (`Document.images`), sous une référence tirée de leur contenu
+    (`<empreinte SHA-256>.<extension>`, `app.image_ref`) : une même image
+    n'est stockée qu'une fois, même si elle illustre plusieurs opérations.
+    Une image retirée reste dans le document jusqu'à sa fermeture, pour
+    qu'annuler la retrouve ; l'enregistrement n'écrit que les images
+    encore référencées.
 
 ### Relier et délier à la souris
 

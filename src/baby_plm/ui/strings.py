@@ -62,6 +62,30 @@ DURATION_HELP = (
 DURATION_INVALID = "Durée invalide. " + DURATION_HELP
 DURATION_COMPUTED_HELP = "Durée calculée à partir du contenu du groupe."
 
+# Images of an operation
+DETAILS_IMAGES = "&Images :"
+IMAGE_ADD = "Ajouter…"
+IMAGE_ADD_TOOLTIP = "Ajouter des images depuis des fichiers"
+IMAGE_PASTE = "Coller"
+IMAGE_PASTE_TOOLTIP = (
+    "Coller l'image du presse-papiers (Ctrl+V dans la zone des images)"
+)
+IMAGE_REMOVE = "Retirer"
+IMAGE_REMOVE_TOOLTIP = "Retirer les images sélectionnées (Suppr)"
+IMAGE_OPEN = "Agrandir"
+IMAGE_MOVE_BEFORE = "Déplacer avant"
+IMAGE_MOVE_AFTER = "Déplacer après"
+IMAGES_EMPTY_HINT = "Glisser des images ici, ou les coller (Ctrl+V)"
+IMAGE_TOOLTIP = "Double-cliquer pour agrandir"
+IMAGE_UNREADABLE_TOOLTIP = "Image illisible"
+DIALOG_IMAGES_TITLE = "Ajouter des images"
+IMAGE_FILE_FILTER = (
+    "Images (*.png *.jpg *.jpeg *.gif *.bmp *.webp);;Tous les fichiers (*)"
+)
+IMAGE_ERROR_TITLE = "Impossible d'ajouter l'image"
+ERROR_CLIPBOARD_NO_IMAGE = "Le presse-papiers ne contient pas d'image."
+IMAGE_VIEWER_HELP = "Molette : zoom, double-clic : ajuster à la fenêtre"
+
 # Operation types
 MENU_PROJECT = "&Projet"
 ACTION_OPERATION_TYPES = "&Types d'opération…"
@@ -122,6 +146,25 @@ def type_entry(name: str, prefix: str) -> str:
 def operations_selected(count: int) -> str:
     """Placeholder of the details panel when several operations are selected."""
     return f"{count} opérations sélectionnées"
+
+
+def unsupported_image_files(names: list[str]) -> str:
+    """Error listing files that are not supported images."""
+    listed = "\n".join(f"• {name}" for name in names)
+    return (
+        "Ces fichiers ne sont pas des images prises en charge "
+        f"(PNG, JPEG, GIF, BMP, WebP) :\n{listed}"
+    )
+
+
+def unreadable_file(name: str, reason: str) -> str:
+    """Error shown when a file cannot be read."""
+    return f"Impossible de lire « {name} » : {reason}"
+
+
+def image_viewer_title(index: int, count: int, label: str) -> str:
+    """Title of the enlarged image, e.g. « Découpe - image 2 sur 3 »."""
+    return f"{label} - image {index + 1} sur {count}"
 
 
 # Links between operations

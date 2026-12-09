@@ -18,13 +18,15 @@ class SaveChoice(Enum):
 
 
 class Prompts(Protocol):
-    """Dialogs used by the main window."""
+    """Dialogs used by the main window and its panels."""
 
     def ask_save_changes(self, document_name: str) -> SaveChoice: ...
 
     def ask_open_path(self) -> Path | None: ...
 
     def ask_save_path(self, suggested: Path | None) -> Path | None: ...
+
+    def ask_image_paths(self) -> list[Path]: ...
 
     def show_error(self, title: str, message: str) -> None: ...
 
@@ -68,6 +70,12 @@ class QtPrompts:
             strings.FILE_FILTER,
         )
         return Path(path) if path else None
+
+    def ask_image_paths(self) -> list[Path]:
+        paths, _ = QFileDialog.getOpenFileNames(
+            self._parent, strings.DIALOG_IMAGES_TITLE, "", strings.IMAGE_FILE_FILTER
+        )
+        return [Path(path) for path in paths]
 
     def show_error(self, title: str, message: str) -> None:
         QMessageBox.critical(self._parent, title, message)
