@@ -1,0 +1,32 @@
+"""User-facing texts, grouped here to be translated later."""
+
+APP_NAME = "baby-plm"
+
+MENU_FILE = "&Fichier"
+MENU_EDIT = "&Édition"
+
+ACTION_NEW = "&Nouveau"
+ACTION_OPEN = "&Ouvrir…"
+ACTION_SAVE = "&Enregistrer"
+ACTION_SAVE_AS = "Enregistrer &sous…"
+ACTION_QUIT = "&Quitter"
+ACTION_UNDO = "&Annuler"
+ACTION_REDO = "&Rétablir"
+
+FILE_FILTER = "Projets baby-plm (*.bplm)"
+DIALOG_OPEN_TITLE = "Ouvrir un projet"
+DIALOG_SAVE_TITLE = "Enregistrer le projet"
+UNSAVED_TITLE = "Modifications non enregistrées"
+UNSAVED_MESSAGE = "« {name} » a été modifié. Enregistrer les modifications ?"
+OPEN_ERROR_TITLE = "Impossible d'ouvrir le projet"
+SAVE_ERROR_TITLE = "Impossible d'enregistrer le projet"
+
+
+def window_title(document_name: str) -> str:
+    """Window title; ``[*]`` is where Qt shows the modified marker."""
+    return f"{document_name}[*] - {APP_NAME}"
+
+
+def with_command(action: str, command_text: str) -> str:
+    """Undo/redo label naming the command, e.g. « Annuler Déplacer… »."""
+    return f"{action} {command_text}" if command_text else action

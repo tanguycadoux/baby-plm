@@ -1,15 +1,164 @@
-"""Application main window."""
+"""Application main window: file and edit actions around the document."""
 
-from PySide6.QtWidgets import QMainWindow, QWidget
+from collections.abc import Callable
 
-APP_NAME = "baby-plm"
+from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
+from PySide6.QtWidgets import QMainWindow, QMenu, QWidget
+
+from baby_plm.app import Document
+from baby_plm.persistence import ProjectFileError
+from baby_plm.ui import strings
+from baby_plm.ui.prompts import Prompts, QtPrompts, SaveChoice
+
 DEFAULT_SIZE = (1280, 800)
+StandardKey = QKeySequence.StandardKey
 
 
 class MainWindow(QMainWindow):
     """Top-level window hosting the project views."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        document: Document | None = None,
+        prompts: Prompts | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
-        self.setWindowTitle(APP_NAME)
         self.resize(*DEFAULT_SIZE)
+        self._prompts: Prompts = prompts or QtPrompts(self)
+        self._document = Document.new()
+        self._unsubscribe: Callable[[], None] = lambda: None
+        self._create_actions()
+        self._create_menus()
+        self._set_document(document or Document.new())
+
+    @property
+    def document(self) -> Document:
+        return self._document
+
+    # File actions
+
+    def new_document(self) -> None:
+        if self._confirm_discard_changes():
+            self._set_document(Document.new())
+
+    def open_document(self) -> None:
+        if not self._confirm_discard_changes():
+            return
+        path = self._prompts.ask_open_path()
+        if path is None:
+            return
+        try:
+            document = Document.open(path)
+        except (ProjectFileError, OSError) as error:
+            self._prompts.show_error(strings.OPEN_ERROR_TITLE, str(error))
+            return
+        self._set_document(document)
+
+    def save_document(self) -> bool:
+        """Save to the current file, or ask for one; return whether it was saved."""
+        if self._document.path is None:
+            return self.save_document_as()
+        return self._try_save(self._document.save)
+
+    def save_document_as(self) -> bool:
+        """Ask for a file and save to it; return whether it was saved."""
+        path = self._prompts.ask_save_path(self._document.path)
+        if path is None:
+            return False
+        return self._try_save(lambda: self._document.save_as(path))
+
+    # Qt events
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self._confirm_discard_changes():
+            self._unsubscribe()
+            event.accept()
+        else:
+            event.ignore()
+
+    # Setup
+
+    def _create_actions(self) -> None:
+        self.new_action = self._action(strings.ACTION_NEW, StandardKey.New)
+        self.new_action.triggered.connect(self.new_document)
+        self.open_action = self._action(strings.ACTION_OPEN, StandardKey.Open)
+        self.open_action.triggered.connect(self.open_document)
+        self.save_action = self._action(strings.ACTION_SAVE, StandardKey.Save)
+        self.save_action.triggered.connect(self.save_document)
+        self.save_as_action = self._action(strings.ACTION_SAVE_AS, StandardKey.SaveAs)
+        self.save_as_action.triggered.connect(self.save_document_as)
+        self.quit_action = self._action(strings.ACTION_QUIT, StandardKey.Quit)
+        self.quit_action.triggered.connect(self.close)
+        self.undo_action = self._action(strings.ACTION_UNDO, StandardKey.Undo)
+        self.undo_action.triggered.connect(lambda: self._document.undo_stack.undo())
+        self.redo_action = self._action(strings.ACTION_REDO, StandardKey.Redo)
+        self.redo_action.setShortcuts(
+            [QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")]
+        )
+        self.redo_action.triggered.connect(lambda: self._document.undo_stack.redo())
+
+    def _action(self, text: str, shortcut: QKeySequence.StandardKey) -> QAction:
+        action = QAction(text, self)
+        action.setShortcut(shortcut)
+        return action
+
+    def _create_menus(self) -> None:
+        file_menu = self._menu(strings.MENU_FILE)
+        file_menu.addActions([self.new_action, self.open_action])
+        file_menu.addSeparator()
+        file_menu.addActions([self.save_action, self.save_as_action])
+        file_menu.addSeparator()
+        file_menu.addAction(self.quit_action)
+        edit_menu = self._menu(strings.MENU_EDIT)
+        edit_menu.addActions([self.undo_action, self.redo_action])
+
+    def _menu(self, title: str) -> QMenu:
+        menu = self.menuBar().addMenu(title)
+        assert menu is not None
+        return menu
+
+    # Document state
+
+    def _set_document(self, document: Document) -> None:
+        self._unsubscribe()
+        self._document = document
+        self._unsubscribe = document.subscribe(self._refresh)
+        self._refresh()
+
+    def _refresh(self) -> None:
+        stack = self._document.undo_stack
+        self.setWindowTitle(strings.window_title(self._document.display_name))
+        self.setWindowModified(self._document.is_modified)
+        self.undo_action.setEnabled(stack.can_undo)
+        self.undo_action.setText(
+            strings.with_command(strings.ACTION_UNDO, stack.undo_text)
+        )
+        self.redo_action.setEnabled(stack.can_redo)
+        self.redo_action.setText(
+            strings.with_command(strings.ACTION_REDO, stack.redo_text)
+        )
+
+    def _confirm_discard_changes(self) -> bool:
+        """Return whether the current document may be replaced or closed."""
+        if not self._document.is_modified:
+            return True
+        choice = self._prompts.ask_save_changes(self._document.display_name)
+        if choice is SaveChoice.SAVE:
+            return self.save_document()
+        return choice is SaveChoice.DISCARD
+
+    def _try_save(self, save: Callable[[], None]) -> bool:
+        try:
+            save()
+        except (ProjectFileError, OSError) as error:
+            self._prompts.show_error(strings.SAVE_ERROR_TITLE, str(error))
+            return False
+        return True
+
+
+def _update_history_action(
+    action: QAction, label: str, command_text: str, enabled: bool
+) -> None:
+    action.setEnabled(enabled)
+    action.setText(strings.with_command(label, command_text))
