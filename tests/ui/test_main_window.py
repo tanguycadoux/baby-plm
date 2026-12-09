@@ -327,6 +327,10 @@ def test_editing_shortcuts_are_bound_to_the_node_editor(window: MainWindow) -> N
         (window.new_operation_action, QKeySequence(Qt.Key.Key_Insert)),
         (window.group_action, QKeySequence("Ctrl+G")),
         (window.ungroup_action, QKeySequence("Ctrl+Shift+G")),
+        (window.cut_action, QKeySequence(QKeySequence.StandardKey.Cut)),
+        (window.copy_action, QKeySequence(QKeySequence.StandardKey.Copy)),
+        (window.paste_action, QKeySequence(QKeySequence.StandardKey.Paste)),
+        (window.duplicate_action, QKeySequence("Ctrl+D")),
     ):
         assert action.shortcut() == key
         assert action.shortcutContext() == Qt.ShortcutContext.WidgetWithChildrenShortcut

@@ -73,6 +73,17 @@ def save_project(
     )
 
 
+def project_to_bytes(project: Project, images: Mapping[ImageRef, bytes]) -> bytes:
+    """Content of a project file for the project, as ``save_project`` writes it.
+
+    Used to carry operations through the clipboard.
+    """
+    payload = _encode_json(project_to_dict(project))
+    buffer = io.BytesIO()
+    _write_archive(buffer, payload, _select_images(project, images))
+    return buffer.getvalue()
+
+
 def _select_images(
     project: Project, images: Mapping[ImageRef, bytes]
 ) -> dict[ImageRef, bytes]:
@@ -191,7 +202,20 @@ def load_project(path: StrPath) -> LoadedProject:
     Raises a ``ProjectFileError`` subclass if the file is not a valid
     project file; ``OSError`` if it cannot be read at all.
     """
-    with _archive_errors(), ZipFile(path) as archive:
+    return _load_archive(path)
+
+
+def project_from_bytes(data: bytes) -> LoadedProject:
+    """Read a project from the content of a project file (``project_to_bytes``).
+
+    Raises a ``ProjectFileError`` subclass if ``data`` is not a valid
+    project file.
+    """
+    return _load_archive(io.BytesIO(data))
+
+
+def _load_archive(file: StrPath | BinaryIO) -> LoadedProject:
+    with _archive_errors(), ZipFile(file) as archive:
         project = project_from_dict(migrate(_read_project_data(archive)))
         images = {ref: _read_image(archive, ref) for ref in referenced_images(project)}
     return LoadedProject(project, images)

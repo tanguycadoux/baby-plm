@@ -26,6 +26,8 @@ from baby_plm.persistence import (
     UnserializableProjectError,
     UnsupportedFormatVersionError,
     load_project,
+    project_from_bytes,
+    project_to_bytes,
     project_to_dict,
     save_project,
 )
@@ -388,3 +390,29 @@ def test_malformed_v1_file_is_rejected(path: Path) -> None:
 def test_missing_file_raises_os_error(path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         load_project(path)
+
+
+# In memory (clipboard)
+
+
+def test_bytes_round_trip_keeps_project_and_images(project: Project) -> None:
+    loaded = project_from_bytes(project_to_bytes(project, IMAGES))
+
+    assert_same_project(loaded.project, project)
+    assert loaded.images == IMAGES
+
+
+def test_bytes_match_the_saved_file(path: Path, project: Project) -> None:
+    save_project(path, project, IMAGES)
+
+    assert project_to_bytes(project, IMAGES) == path.read_bytes()
+
+
+def test_project_to_bytes_requires_referenced_images(project: Project) -> None:
+    with pytest.raises(MissingImageError):
+        project_to_bytes(project, {})
+
+
+def test_project_from_bytes_rejects_invalid_data() -> None:
+    with pytest.raises(InvalidArchiveError):
+        project_from_bytes(b"not a zip")

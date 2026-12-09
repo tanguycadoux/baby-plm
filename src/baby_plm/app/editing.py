@@ -89,7 +89,7 @@ def remove_elements(
     longer exist). Nothing is recorded if there is nothing to remove.
     """
     project = stack.project
-    roots = _outermost(project, operation_ids)
+    roots = outermost_operations(project, operation_ids)
     removed = set(roots)
     for root in roots:
         removed.update(project.descendants_of(root))
@@ -130,7 +130,7 @@ def group_operations(
     kept as they are. One history entry.
     """
     project = stack.project
-    selected = set(_outermost(project, operation_ids))
+    selected = set(outermost_operations(project, operation_ids))
     parent = _common_parent(project, selected)
     order = list(project.operations)
     index = min(order.index(operation_id) for operation_id in selected)
@@ -157,7 +157,7 @@ def can_group_operations(
     if not set(operation_ids) <= project.operations.keys():
         return False
     try:
-        _common_parent(project, _outermost(project, operation_ids))
+        _common_parent(project, outermost_operations(project, operation_ids))
     except GroupingError:
         return False
     return True
@@ -276,7 +276,7 @@ def ungroup_operations(
     kept, as a plain operation.
     """
     project = stack.project
-    selected = set(_outermost(project, operation_ids))
+    selected = set(outermost_operations(project, operation_ids))
     group = _common_parent(project, selected)
     if group is None:
         raise GroupingError("The operations are not in a group")
@@ -302,7 +302,7 @@ def can_ungroup_operations(
     if not set(operation_ids) <= project.operations.keys():
         return False
     try:
-        group = _common_parent(project, _outermost(project, operation_ids))
+        group = _common_parent(project, outermost_operations(project, operation_ids))
     except GroupingError:
         return False
     return group is not None
@@ -403,15 +403,19 @@ def _added_to_group(
     """Outermost operations that are not already in the group."""
     return [
         operation_id
-        for operation_id in _outermost(project, operation_ids)
+        for operation_id in outermost_operations(project, operation_ids)
         if group_id not in project.ancestors_of(operation_id)
     ]
 
 
-def _outermost(
+def outermost_operations(
     project: Project, operation_ids: Collection[OperationId]
 ) -> list[OperationId]:
-    """The operations that have no ancestor among ``operation_ids``."""
+    """The operations that have no ancestor among ``operation_ids``.
+
+    Those nested in another of the given operations follow it (they are
+    moved, removed or copied with it).
+    """
     selected = set(operation_ids)
     return [
         operation_id

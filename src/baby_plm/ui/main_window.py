@@ -3,8 +3,8 @@
 from collections.abc import Callable
 from typing import override
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QAction, QCloseEvent, QCursor, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import QMainWindow, QMenu, QWidget
 
 from baby_plm.app import Document
@@ -12,7 +12,14 @@ from baby_plm.domain import OperationId
 from baby_plm.persistence import ProjectFileError
 from baby_plm.ui import strings
 from baby_plm.ui.node_editor import NodeScene, NodeView
-from baby_plm.ui.node_editor.scene import GROUP_SHORTCUT, UNGROUP_SHORTCUT
+from baby_plm.ui.node_editor.scene import (
+    COPY_SHORTCUT,
+    CUT_SHORTCUT,
+    DUPLICATE_SHORTCUT,
+    GROUP_SHORTCUT,
+    PASTE_SHORTCUT,
+    UNGROUP_SHORTCUT,
+)
 from baby_plm.ui.operation_details import OperationDetailsDock
 from baby_plm.ui.operation_tree import OperationTreeDock
 from baby_plm.ui.operation_types_dialog import OperationTypesDialog
@@ -154,6 +161,7 @@ class MainWindow(QMainWindow):
             strings.ACTION_DELETE, QKeySequence(QKeySequence.StandardKey.Delete)
         )
         self.delete_action.triggered.connect(self.node_scene.delete_selection)
+        self._create_clipboard_actions()
         self.group_action = self._view_action(strings.ACTION_GROUP, GROUP_SHORTCUT)
         self.group_action.triggered.connect(self.node_scene.group_selection)
         self.ungroup_action = self._view_action(
@@ -163,7 +171,37 @@ class MainWindow(QMainWindow):
         self.node_scene.selectionChanged.connect(self._refresh_selection_actions)
         self._refresh_selection_actions()
 
-    def _view_action(self, text: str, shortcut: QKeySequence) -> QAction:
+    def _create_clipboard_actions(self) -> None:
+        scene = self.node_scene
+        self.cut_action = self._view_action(strings.ACTION_CUT, CUT_SHORTCUT)
+        self.cut_action.triggered.connect(scene.cut_selection)
+        self.copy_action = self._view_action(strings.ACTION_COPY, COPY_SHORTCUT)
+        self.copy_action.triggered.connect(scene.copy_selection)
+        self.paste_action = self._view_action(strings.ACTION_PASTE, PASTE_SHORTCUT)
+        self.paste_action.triggered.connect(self.paste)
+        self.duplicate_action = self._view_action(
+            strings.ACTION_DUPLICATE, DUPLICATE_SHORTCUT
+        )
+        self.duplicate_action.triggered.connect(scene.duplicate_selection)
+        QGuiApplication.clipboard().dataChanged.connect(self._refresh_paste_action)
+        self._refresh_paste_action()
+
+    def paste(self) -> None:
+        """Paste at the mouse if it is over the node view, else next to the copies."""
+        scene_position = self._mouse_scene_position()
+        self.node_scene.paste(scene_position)
+        self.node_view.setFocus()
+
+    def _mouse_scene_position(self) -> QPointF | None:
+        viewport = self.node_view.viewport()
+        point = viewport.mapFromGlobal(QCursor.pos())
+        if not viewport.rect().contains(point):
+            return None
+        return self.node_view.mapToScene(point)
+
+    def _view_action(
+        self, text: str, shortcut: QKeySequence | QKeySequence.StandardKey
+    ) -> QAction:
         action = self._action(text, shortcut)
         action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.node_view.addAction(action)
@@ -202,6 +240,9 @@ class MainWindow(QMainWindow):
         file_menu.addAction(self.quit_action)
         edit_menu = self._menu(strings.MENU_EDIT)
         edit_menu.addActions([self.undo_action, self.redo_action])
+        edit_menu.addSeparator()
+        edit_menu.addActions([self.cut_action, self.copy_action, self.paste_action])
+        edit_menu.addAction(self.duplicate_action)
         edit_menu.addSeparator()
         edit_menu.addActions([self.new_operation_action, self.delete_action])
         edit_menu.addSeparator()
@@ -248,8 +289,14 @@ class MainWindow(QMainWindow):
 
     def _refresh_selection_actions(self) -> None:
         self.delete_action.setEnabled(self.node_scene.has_selection())
+        can_copy = self.node_scene.can_copy_selection()
+        for action in (self.cut_action, self.copy_action, self.duplicate_action):
+            action.setEnabled(can_copy)
         self.group_action.setEnabled(self.node_scene.can_group_selection())
         self.ungroup_action.setEnabled(self.node_scene.can_ungroup_selection())
+
+    def _refresh_paste_action(self) -> None:
+        self.paste_action.setEnabled(self.node_scene.can_paste())
 
     def _create_operation_at_center(self) -> None:
         center = self.node_view.viewport().rect().center()

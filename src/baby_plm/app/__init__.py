@@ -1,5 +1,14 @@
 """Use cases: commands, undo/redo and state of the open document."""
 
+from baby_plm.app.clipboard import (
+    ClipboardContent,
+    copy_operations,
+    cut_operations,
+    decode_clipboard,
+    duplicate_operations,
+    encode_clipboard,
+    paste_operations,
+)
 from baby_plm.app.command import Command, MacroCommand
 from baby_plm.app.commands import (
     AddDependency,
@@ -28,6 +37,7 @@ from baby_plm.app.editing import (
     create_operation,
     group_operations,
     move_operations,
+    outermost_operations,
     remove_elements,
     remove_operations,
     set_group_collapsed,
@@ -81,6 +91,7 @@ __all__ = [
     "AddOperationType",
     "AddToGroupRefusal",
     "AddToGroupRefusedError",
+    "ClipboardContent",
     "Command",
     "Document",
     "GroupingError",
@@ -111,7 +122,12 @@ __all__ = [
     "can_group_operations",
     "can_ungroup_operation",
     "can_ungroup_operations",
+    "copy_operations",
     "create_operation",
+    "cut_operations",
+    "decode_clipboard",
+    "duplicate_operations",
+    "encode_clipboard",
     "group_operations",
     "image_format",
     "image_ref",
@@ -124,6 +140,8 @@ __all__ = [
     "operation_details",
     "operation_tree",
     "ordered_children",
+    "outermost_operations",
+    "paste_operations",
     "read_image_file",
     "remove_elements",
     "remove_operation_images",
