@@ -24,7 +24,7 @@ SAVE_ERROR_TITLE = "Impossible d'enregistrer le projet"
 
 def window_title(document_name: str) -> str:
     """Window title; ``[*]`` is where Qt shows the modified marker."""
-    return f"{document_name}[*] — {APP_NAME}"
+    return f"{document_name}[*] - {APP_NAME}"
 
 
 def with_command(action: str, command_text: str) -> str:

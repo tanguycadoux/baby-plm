@@ -66,7 +66,7 @@ def saved_file(tmp_path: Path) -> Path:
 
 
 def test_new_window_shows_untitled_unmodified_document(window: MainWindow) -> None:
-    assert window.windowTitle() == "Sans titre[*] — baby-plm"
+    assert window.windowTitle() == "Sans titre[*] - baby-plm"
     assert not window.isWindowModified()
     assert not window.undo_action.isEnabled()
     assert not window.redo_action.isEnabled()
@@ -113,7 +113,7 @@ def test_save_untitled_asks_for_a_file(
     assert window.save_document()
 
     assert window.document.path == tmp_path / "frame.bplm"
-    assert window.windowTitle() == "frame.bplm[*] — baby-plm"
+    assert window.windowTitle() == "frame.bplm[*] - baby-plm"
     assert not window.isWindowModified()
 
 
@@ -207,7 +207,7 @@ def test_open_file(window: MainWindow, prompts: FakePrompts, tmp_path: Path) -> 
 
     assert window.document.path == tmp_path / "saved.bplm"
     assert len(window.document.project.operations) == 1
-    assert window.windowTitle() == "saved.bplm[*] — baby-plm"
+    assert window.windowTitle() == "saved.bplm[*] - baby-plm"
     assert not window.isWindowModified()
 
 
