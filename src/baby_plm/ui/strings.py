@@ -33,6 +33,8 @@ UNSAVED_MESSAGE = "« {name} » a été modifié. Enregistrer les modifications 
 NEW_OPERATION_LABEL = "Nouvelle opération"
 OPEN_ERROR_TITLE = "Impossible d'ouvrir le projet"
 SAVE_ERROR_TITLE = "Impossible d'enregistrer le projet"
+OPERATION_TREE_TITLE = "Opérations"
+OPERATION_TREE_HEADERS = ("Type", "Libellé")
 
 # Operation types
 MENU_PROJECT = "&Projet"

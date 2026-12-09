@@ -142,6 +142,20 @@ nodale (une seule entrée d'historique).
     extérieur qui la cache. Une flèche dont les deux extrémités sont
     cachées dans le même groupe n'est pas tracée, et plusieurs
     dépendances entre les mêmes éléments visibles n'en font qu'une.
+- **Liste des opérations** (panneau latéral, masquable depuis le menu
+  Affichage) : un arbre de toutes les opérations, avec le préfixe de leur
+  type et leur libellé ; un groupe contient la liste indentée de ses enfants.
+  - L'arbre est construit par `app.operation_tree`, sans Qt. L'ordre d'un
+    niveau est donné par une seule fonction (`app.ordered_children`) :
+    l'ordre des opérations du projet pour l'instant, celui des codes quand
+    ils existeront.
+  - Il est reconstruit après chaque modification (annuler / rétablir
+    compris), en gardant les lignes repliées, la sélection et le défilement.
+  - Replier une ligne de la liste est un simple état d'affichage : cela ne
+    replie pas le groupe dans la vue nodale, et inversement.
+  - La sélection est synchronisée dans les deux sens avec la vue nodale.
+    Sélectionner une opération cachée dans un groupe replié sélectionne,
+    dans la vue nodale, le groupe replié qui la représente, sans le déplier.
 
 ### Codes automatiques
 

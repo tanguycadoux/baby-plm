@@ -29,6 +29,11 @@ from baby_plm.app.editing import (
     ungroup_operation,
     ungroup_operations,
 )
+from baby_plm.app.operation_tree import (
+    OperationTreeNode,
+    operation_tree,
+    ordered_children,
+)
 from baby_plm.app.operation_types import (
     add_operation_type,
     normalize_prefix,
@@ -48,6 +53,7 @@ __all__ = [
     "Listener",
     "MacroCommand",
     "MoveOperation",
+    "OperationTreeNode",
     "RemoveDependency",
     "RemoveOperation",
     "RemoveOperationType",
@@ -66,6 +72,8 @@ __all__ = [
     "group_operations",
     "move_operations",
     "normalize_prefix",
+    "operation_tree",
+    "ordered_children",
     "remove_operation_type",
     "remove_operations",
     "set_group_collapsed",
