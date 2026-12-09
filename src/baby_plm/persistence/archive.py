@@ -5,6 +5,7 @@ A ``.bplm`` file is a zip archive holding ``project.json`` (see
 ``images/<image ref>``.
 """
 
+import io
 import json
 import os
 import zlib
@@ -104,7 +105,13 @@ def _write_member(archive: ZipFile, name: str, content: bytes) -> None:
 
 
 def _write_atomically(path: Path, write: Callable[[BinaryIO], None]) -> None:
-    """Write to a temporary file next to ``path``, then rename it."""
+    """Write to a temporary file next to ``path``, then rename it.
+
+    Inside the document portal, the rename is not reliable: write in place.
+    """
+    if _is_in_document_portal(path):
+        _write_in_place(path, write)
+        return
     temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
     try:
         with temporary.open("xb") as file:
@@ -116,6 +123,32 @@ def _write_atomically(path: Path, write: Callable[[BinaryIO], None]) -> None:
         with suppress(FileNotFoundError):
             temporary.unlink()
         raise
+
+
+def _is_in_document_portal(path: Path) -> bool:
+    """Tell whether ``path`` lies in the xdg document portal mount.
+
+    The portal (``$XDG_RUNTIME_DIR/doc``) only exposes the file chosen in
+    the dialog: other files created next to it stay hidden temporaries
+    named ``.xdp-*`` on disk, and renaming one onto the chosen file can
+    leave it under that name.
+    """
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
+    if not runtime_dir:
+        return False
+    portal = Path(runtime_dir) / "doc"
+    return path.absolute().is_relative_to(portal)
+
+
+def _write_in_place(path: Path, write: Callable[[BinaryIO], None]) -> None:
+    """Build the content in memory first, so that a failure while encoding
+    leaves an existing file untouched."""
+    buffer = io.BytesIO()
+    write(buffer)
+    with path.open("wb") as file:
+        file.write(buffer.getvalue())
+        file.flush()
+        os.fsync(file.fileno())
 
 
 # Loading

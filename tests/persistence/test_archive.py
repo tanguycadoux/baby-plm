@@ -175,6 +175,57 @@ def test_unserializable_project_keeps_existing_file(
     assert list(path.parent.iterdir()) == [path]
 
 
+def test_save_in_document_portal_writes_in_place(
+    tmp_path: Path, project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    document = tmp_path / "doc" / "1a2b3c" / "frame.bplm"
+    document.parent.mkdir(parents=True)
+    replace_calls: list[object] = []
+    monkeypatch.setattr(
+        "baby_plm.persistence.archive.os.replace",
+        lambda *args: replace_calls.append(args),
+    )
+
+    save_project(document, project, IMAGES)
+
+    assert replace_calls == []
+    assert list(document.parent.iterdir()) == [document]
+    assert_same_project(load_project(document).project, project)
+
+
+def test_unserializable_project_in_document_portal_keeps_existing_file(
+    tmp_path: Path, project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    document = tmp_path / "doc" / "1a2b3c" / "frame.bplm"
+    document.parent.mkdir(parents=True)
+    save_project(document, Project("Old"), {})
+    original = document.read_bytes()
+
+    with pytest.raises(UnserializableProjectError):
+        save_project(document, project, {})
+
+    assert document.read_bytes() == original
+
+
+def test_save_outside_document_portal_renames_a_temporary_file(
+    path: Path, project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(path.parent / "runtime"))
+    replace_calls: list[tuple[Path, Path]] = []
+    monkeypatch.setattr(
+        "baby_plm.persistence.archive.os.replace",
+        lambda source, target: replace_calls.append((source, target)),
+    )
+
+    save_project(path, project, IMAGES)
+
+    [(source, target)] = replace_calls
+    assert target == path
+    assert source != path
+
+
 # Invalid files
 
 
