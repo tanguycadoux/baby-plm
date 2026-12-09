@@ -47,15 +47,63 @@ Ces règles sont vérifiées automatiquement par
 La position d'un nœud dans le graphe est une donnée de présentation. Elle est
 enregistrée avec le projet, mais séparément du modèle métier.
 
-## Format de fichier (proposition)
+## Format de fichier
 
 Un projet = un fichier `.bplm`, qui est une archive zip contenant :
-- `project.json` : le modèle, avec un champ `format_version` pour gérer les
-  migrations ;
-- `images/` : les illustrations des opérations.
+- `project.json` : le modèle, en UTF-8, indenté et dans un ordre de clés
+  stable pour rester lisible et comparable (diff) ;
+- `images/<référence>` : les illustrations des opérations, une par
+  `ImageRef` (la référence est un simple nom de fichier).
 
 Le projet reste ainsi un seul fichier, facile à partager par mail ou sur un
-espace commun, et sa partie JSON reste lisible et comparable.
+espace commun.
+
+Structure de `project.json` (version 1) :
+
+```json
+{
+  "format_version": 1,
+  "project": {
+    "name": "Châssis",
+    "start_date": "2026-03-02",
+    "operations": [
+      {
+        "id": "8c1e…",
+        "label": "Découpe",
+        "description": "",
+        "estimated_duration_seconds": 5400,
+        "resource": "Scie",
+        "images": ["decoupe.png"]
+      }
+    ],
+    "dependencies": [{ "upstream": "8c1e…", "downstream": "4f02…" }]
+  },
+  "layout": {
+    "positions": { "8c1e…": { "x": 0.0, "y": 120.5 } }
+  }
+}
+```
+
+- Les identifiants sont des UUID, les dates sont au format ISO 8601, les
+  durées un nombre **entier de secondes** (`null` si non renseignée).
+- L'ordre des opérations et des dépendances est conservé.
+- Les positions des nœuds sont dans la section `layout`, à part du modèle
+  métier.
+- `persistence` expose `save_project(chemin, projet, images)` et
+  `load_project(chemin) -> LoadedProject(project, images)` : le domaine ne
+  porte que les références d'images, leurs octets voyagent à côté. Seules
+  les images référencées par une opération sont écrites ; une image
+  référencée mais absente est une erreur.
+- L'écriture est atomique : fichier temporaire dans le même dossier, puis
+  renommage (`os.replace`).
+- À l'ouverture, `format_version` est lu et les migrations
+  `vN → vN+1` (registre dans `persistence/migration.py`) sont appliquées à
+  la suite ; une version inconnue ou plus récente est refusée.
+- Toutes les erreurs de lecture ou d'écriture héritent de
+  `ProjectFileError` (archive invalide, `project.json` absent, JSON
+  invalide, contenu invalide, version non prise en charge, image
+  manquante) ; seules les erreurs système (`OSError`) sont propagées
+  telles quelles.
 
 ## Mode présentation
 
