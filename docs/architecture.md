@@ -156,19 +156,30 @@ nodale (une seule entrée d'historique).
   opérations sorties gardent leur position à l'écran ; le cadre du groupe
   se recalcule autour des enfants restants.
 - **Ajouter à un groupe** (`app.add_to_group`) : glisser des opérations ou
-  des groupes sélectionnés sur un groupe les y range, en une seule entrée
+  des groupes sélectionnés sur un groupe, ou sur une opération sans enfant,
+  les y range, en une seule entrée
   d'historique (« Ajouter au groupe ») avec leur déplacement. Seules les
   opérations les plus extérieures de la sélection comptent ; celles qui sont
   déjà dans le groupe, à n'importe quelle profondeur, restent où elles sont.
   Les autres deviennent enfants du groupe et se placent après son dernier
   descendant dans l'ordre des opérations, en gardant leur ordre. Les
-  dépendances ne changent pas. La règle est dans `app.add_to_group_refusal`
-  (sans Qt), qui refuse :
-  - une cible qui n'est pas un groupe ;
+  dépendances ne changent pas. Une opération sans enfant qui en reçoit
+  devient ainsi un groupe : elle garde son type, son libellé, sa durée (en
+  mode saisi par défaut), ses images et ses dépendances, qui valent alors
+  pour tout son contenu (symétrique de Dégrouper, qui laisse un groupe vidé
+  redevenir une opération ordinaire). La règle est dans
+  `app.add_to_group_refusal` (sans Qt), qui refuse :
   - une sélection déjà entièrement dans le groupe (rien à faire) ;
   - un groupe dans lui-même ou dans son propre contenu ;
   - une opération (ou l'un de ses descendants) reliée par une dépendance au
     groupe ou à l'un de ses ancêtres, qui deviendraient ses ancêtres.
+- **Transformer en groupe** (`app.make_group`, menu contextuel d'une
+  opération sans enfant) : l'opération devient un groupe dont le premier
+  enfant est une nouvelle opération (« Nouvelle opération », type par
+  défaut), placée à la position de l'opération et juste après elle dans
+  l'ordre des opérations, puis sélectionnée. L'opération garde ses données
+  et ses dépendances. Une seule entrée d'historique (« Transformer en
+  groupe »).
 - **Dissoudre** transfère les dépendances du groupe à ses enfants, sans
   créer de doublon : un prédécesseur du groupe précède chaque enfant sans
   prédécesseur dans le groupe, et chaque enfant sans successeur dans le
@@ -192,14 +203,15 @@ nodale (une seule entrée d'historique).
     extérieur qui la cache. Une flèche dont les deux extrémités sont
     cachées dans le même groupe n'est pas tracée, et plusieurs
     dépendances entre les mêmes éléments visibles n'en font qu'une.
-  - pendant qu'on déplace la sélection à la souris, le groupe visé (le
-    cadre déplié ou le groupe replié le plus haut sous la souris, hors
-    éléments déplacés) est entouré en **vert** si elle peut y entrer, en
-    **rouge** sinon, avec la raison à côté de la souris. La relâcher sur un
-    groupe valide l'y ajoute ; sur un groupe refusé, elle est seulement
-    déplacée. Les éléments gardent leur position à l'écran et le cadre
-    s'agrandit autour d'eux ; sur un groupe replié, ils disparaissent dans
-    le groupe, à l'endroit où ils ont été lâchés ;
+  - pendant qu'on déplace la sélection à la souris, l'élément visé (le
+    cadre déplié, le groupe replié ou l'opération le plus haut sous la
+    souris, hors éléments déplacés) est entouré en **vert** si elle peut
+    y entrer, en **rouge** sinon, avec la raison à côté de la souris. La
+    relâcher sur un élément valide l'y ajoute ; sur un élément refusé, elle
+    est seulement déplacée. Les éléments gardent leur position à l'écran et
+    le cadre s'agrandit autour d'eux (une opération qui devient groupe
+    s'affiche en cadre autour d'eux) ; sur un groupe replié, ils
+    disparaissent dans le groupe, à l'endroit où ils ont été lâchés ;
   - le groupe qui contient déjà l'élément saisi n'est jamais visé : le
     déplacer dans son cadre est un simple déplacement (le cadre suit ses
     enfants). Sortir d'un groupe reste l'action Dégrouper.

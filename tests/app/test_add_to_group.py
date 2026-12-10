@@ -143,10 +143,33 @@ def test_refusal_of_a_valid_addition(stack: UndoStack, group: OperationId) -> No
     assert add_to_group_refusal(stack.project, [CUT.id, PAINT.id], group) is None
 
 
-def test_refuses_an_operation_without_children(stack: UndoStack) -> None:
+def test_adding_to_an_operation_without_children_makes_it_a_group(
+    stack: UndoStack,
+) -> None:
+    stack.push(AddDependency(Dependency(PAINT.id, DRILL.id)))
+    stack.set_clean()
+    before = snapshot(stack.project)
+
+    add_to_group(stack, [CUT.id], PAINT.id, {CUT.id: Position(200, 50)})
+
+    project = stack.project
+    assert project.is_group(PAINT.id)
+    assert project.children_of(PAINT.id) == (CUT.id,)
+    assert list(project.operations) == [WELD.id, PAINT.id, CUT.id, DRILL.id]
+    assert project.operations[PAINT.id].label == "Paint"
+    assert project.dependencies == (Dependency(PAINT.id, DRILL.id),)
+    assert project.positions[CUT.id] == Position(200, 50)
+    stack.undo()
+    assert snapshot(stack.project) == before
+    assert stack.is_clean
+
+
+def test_refuses_linking_an_operation_to_its_future_parent(stack: UndoStack) -> None:
+    stack.push(AddDependency(Dependency(CUT.id, PAINT.id)))
+
     refusal = add_to_group_refusal(stack.project, [CUT.id], PAINT.id)
 
-    assert refusal is AddToGroupRefusal.NOT_A_GROUP
+    assert refusal is AddToGroupRefusal.DEPENDENCY
 
 
 def test_refuses_operations_already_inside(stack: UndoStack) -> None:

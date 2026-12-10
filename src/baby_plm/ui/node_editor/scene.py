@@ -35,6 +35,7 @@ from baby_plm.app import (
     arrange_operations,
     automatic_layout,
     can_group_operations,
+    can_make_group,
     can_ungroup_operation,
     can_ungroup_operations,
     copy_operations,
@@ -48,6 +49,7 @@ from baby_plm.app import (
     group_operations,
     link_operations,
     link_refusal,
+    make_group,
     move_operations,
     organize,
     outermost_operations,
@@ -143,8 +145,9 @@ class NodeScene(QGraphicsScene):
     with the operation's id, to open its details.
 
     Dragging selected items over a group (expanded frame or collapsed
-    node) outlines it, green if they can enter it, red otherwise with the
-    reason next to the mouse; releasing them there adds them to the group.
+    node) or another operation outlines it, green if they can enter it,
+    red otherwise with the reason next to the mouse; releasing them there
+    adds them to it (an operation without children becomes a group).
 
     Items showing operations concerned by a validation warning are
     outlined in orange, with the warnings in their tooltip.
@@ -502,8 +505,9 @@ class NodeScene(QGraphicsScene):
     def drag_moves(self, position: QPointF) -> None:
         """Outline the group under ``position`` that the dragged selection would enter.
 
-        The target is the topmost group (expanded frame or collapsed node)
-        under the mouse that is not dragged itself, green if the selection
+        The target is the topmost operation item (expanded frame, collapsed
+        group or plain operation, which would become a group) under the
+        mouse that is not dragged itself, green if the selection
         can enter it and red otherwise, with the reason next to the mouse.
         The group already holding the item under the mouse is no target:
         dropping there is a plain move, so items never leave their group
@@ -567,15 +571,15 @@ class NodeScene(QGraphicsScene):
             move_operations(stack, moves)
 
     def _drop_target_at(self, position: QPointF) -> OperationItem | None:
-        """Topmost group under ``position`` that is not dragged, if any."""
-        assert self._document is not None
-        project = self._document.project
+        """Topmost operation item under ``position`` that is not dragged, if any.
+
+        Any operation can receive the selection: one without children
+        becomes a group.
+        """
         for item in self.items(position):
             if isinstance(item, LinkPort):
                 item = item.owner
-            if not isinstance(item, OperationItem) or _is_dragged(item):
-                continue
-            if isinstance(item, GroupFrame) or project.is_group(item.operation_id):
+            if isinstance(item, OperationItem) and not _is_dragged(item):
                 return item
         return None
 
@@ -828,6 +832,19 @@ class NodeScene(QGraphicsScene):
         return self._document is not None and can_ungroup_operation(
             self._document.project, group_id
         )
+
+    def make_group(self, operation_id: OperationId) -> None:
+        """Turn an operation without children into a group and select its new child."""
+        if self._document is None or not can_make_group(
+            self._document.project, operation_id
+        ):
+            return
+        child = make_group(
+            self._document.undo_stack, operation_id, strings.NEW_OPERATION_LABEL
+        )
+        self.clearSelection()
+        if child.id in self._items:  # hidden in a collapsed group otherwise
+            self._items[child.id].setSelected(True)
 
     def dissolve_group(self, group_id: OperationId) -> None:
         """Remove the group, lift its children one level and select them."""
@@ -1207,6 +1224,9 @@ class NodeScene(QGraphicsScene):
         self.add_arrange_menu(menu)
         if self._document is not None and self._document.project.is_group(clicked):
             self._add_group_actions(menu, clicked)
+        elif self._document is not None:
+            make = menu.addAction(strings.ACTION_MAKE_GROUP)
+            make.triggered.connect(lambda: self.make_group(clicked))
         menu.addSeparator()
         delete = menu.addAction(strings.ACTION_DELETE)
         delete.setShortcut(QKeySequence.StandardKey.Delete)

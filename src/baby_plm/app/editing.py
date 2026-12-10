@@ -32,6 +32,7 @@ UNGROUP_TEXT = "Sortir du groupe"
 DISSOLVE_TEXT = "Dissoudre le groupe"
 COLLAPSE_TEXT = "Replier le groupe"
 ADD_TO_GROUP_TEXT = "Ajouter au groupe"
+MAKE_GROUP_TEXT = "Transformer en groupe"
 NEW_GROUP_LABEL = "Nouveau groupe"
 
 
@@ -42,8 +43,6 @@ class GroupingError(Exception):
 class AddToGroupRefusal(Enum):
     """Why operations cannot be added to a group."""
 
-    NOT_A_GROUP = "not_a_group"
-    """The target operation has no children."""
     ALREADY_INSIDE = "already_inside"
     """Every operation is already in the group, at some depth."""
     NESTED = "nested"
@@ -168,14 +167,14 @@ def add_to_group_refusal(
 ) -> AddToGroupRefusal | None:
     """Return why ``add_to_group`` refuses these operations, None if it accepts them.
 
-    Only the outermost operations count, and those already in the group
-    (at any depth) are left as they are. Raises ``UnknownOperationError``
-    if an operation does not belong to the project.
+    Any operation can receive others: a group is an operation, and one
+    without children becomes a group by receiving them. Only the outermost
+    operations count, and those already in the group (at any depth) are
+    left as they are. Raises ``UnknownOperationError`` if an operation
+    does not belong to the project.
     """
     for operation_id in (*operation_ids, group_id):
         project.get_operation(operation_id)
-    if not project.is_group(group_id):
-        return AddToGroupRefusal.NOT_A_GROUP
     added = _added_to_group(project, operation_ids, group_id)
     if not added:
         return AddToGroupRefusal.ALREADY_INSIDE
@@ -203,7 +202,9 @@ def add_to_group(
     Operations nested in another of the given ones are skipped: they move
     with it; those already in the group (at any depth) stay where they
     are. The others become children of the group, placed after its last
-    descendant in the insertion order, in their current order. ``moves``
+    descendant in the insertion order, in their current order. An
+    operation without children becomes a group this way, keeping its own
+    data and dependencies. ``moves``
     gives new positions (typically where the operations were dropped).
     Dependencies are kept as they are.
 
@@ -229,6 +230,36 @@ def add_to_group(
                 )
             )
             previous = operation_id
+
+
+def make_group(stack: UndoStack, operation_id: OperationId, label: str) -> Operation:
+    """Turn an operation without children into a group, and return its new child.
+
+    The operation keeps its own data and dependencies, which then apply
+    to its whole content. Its first child is a new operation of the
+    default type, labelled ``label``, placed at the operation's position
+    and right after it in the insertion order. One history entry.
+    """
+    project = stack.project
+    if project.is_group(operation_id):
+        raise GroupingError("The operation is already a group")
+    child = Operation(label)
+    index = list(project.operations).index(operation_id) + 1
+    with stack.macro(MAKE_GROUP_TEXT):
+        stack.push(
+            AddOperation(
+                child,
+                project.positions.get(operation_id),
+                index=index,
+                parent=operation_id,
+            )
+        )
+    return child
+
+
+def can_make_group(project: Project, operation_id: OperationId) -> bool:
+    """Return whether ``make_group`` accepts this operation."""
+    return operation_id in project.operations and not project.is_group(operation_id)
 
 
 def can_ungroup_operation(project: Project, operation_id: OperationId) -> bool:

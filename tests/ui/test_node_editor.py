@@ -383,3 +383,23 @@ def test_node_shows_long_durations_in_working_days(
     document.undo_stack.push(UpdateOperation(longer))
 
     assert scene.node(CUT.id).details_text() == "1 sem 1 j 4 h"
+
+
+def test_make_group_selects_the_new_child(scene: NodeScene, document: Document) -> None:
+    scene.make_group(CUT.id)
+
+    project = document.project
+    (child,) = project.children_of(CUT.id)
+    assert scene.frame(CUT.id).isVisible()
+    assert scene.selected_operation_ids() == [child]
+    assert project.operations[child].label == "Nouvelle opération"
+
+
+def test_operation_menu_offers_make_group(scene: NodeScene, document: Document) -> None:
+    menu = QMenu()
+    scene.fill_operation_menu(menu, CUT.id, [CUT.id])
+
+    action = next(a for a in menu.actions() if a.text() == "&Transformer en groupe")
+    action.trigger()
+
+    assert document.project.is_group(CUT.id)
