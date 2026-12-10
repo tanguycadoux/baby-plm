@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtWidgets import QGraphicsItem
 from pytestqt.qtbot import QtBot
 
 from baby_plm.app import (
@@ -526,4 +527,83 @@ def test_group_refused_for_a_loop_says_why(
     assert not scene.can_group([DRILL.id, PAINT.id])
     assert scene.group_action_text([DRILL.id, PAINT.id]) == (
         "&Grouper (ses liaisons, remontées au groupe, créeraient une boucle)"
+    )
+
+
+# Links deduced from the group's ports
+
+
+def port_link_ends(scene: NodeScene, group: OperationId) -> set[tuple[str, str]]:
+    """(source, target) labels of the dashed links of the group."""
+    return {
+        (link.source.operation.label, link.target.operation.label)
+        for link in scene.port_links(group)
+    }
+
+
+def test_expanded_group_shows_dashed_links_to_its_ports(
+    scene: NodeScene, group: OperationId
+) -> None:
+    frame = scene.frame(group)
+
+    assert port_link_ends(scene, group) == {
+        ("Nouveau groupe", "Cut"),
+        ("Weld", "Nouveau groupe"),
+    }
+    (entry,) = [link for link in scene.port_links(group) if link.source is frame]
+    start = entry.path().elementAt(0)
+    assert start.x > frame.input_port.scenePos().x()  # inner side of the frame
+    end = entry.path().elementAt(entry.path().elementCount() - 1)
+    port = scene.node(CUT.id).input_port.scenePos()
+    assert QPointF(end.x, end.y) == port - QPointF(style.PORT_RADIUS, 0)
+
+
+def test_port_links_are_not_selectable(
+    view: NodeView, scene: NodeScene, group: OperationId
+) -> None:
+    for link in scene.port_links(group):
+        assert not link.flags() & QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
+        assert link.acceptedMouseButtons() == Qt.MouseButton.NoButton
+        point = link.path().pointAtPercent(0.5)
+        assert link not in scene.items(point)
+
+
+def test_port_links_follow_changes_and_undo(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    stack = document.undo_stack
+    stack.push(RemoveDependency(Dependency(CUT.id, WELD.id)))
+
+    assert port_link_ends(scene, group) == {
+        ("Nouveau groupe", "Cut"),
+        ("Nouveau groupe", "Weld"),
+        ("Cut", "Nouveau groupe"),
+        ("Weld", "Nouveau groupe"),
+    }
+    stack.undo()
+    assert port_link_ends(scene, group) == {
+        ("Nouveau groupe", "Cut"),
+        ("Weld", "Nouveau groupe"),
+    }
+    collapse(document, group)
+    assert scene.port_links(group) == []
+
+
+def test_port_links_follow_a_moved_child(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    (entry,) = [
+        link for link in scene.port_links(group) if link.target is scene.node(CUT.id)
+    ]
+    before = entry.path().boundingRect()
+
+    scene.node(CUT.id).setPos(0, 150)
+
+    assert entry.path().boundingRect() != before
+
+
+def test_one_arrow_per_dependency(scene: NodeScene, group: OperationId) -> None:
+    assert scene.edge_count == 3
+    assert scene.edge(Dependency(CUT.id, WELD.id)).dependency == Dependency(
+        CUT.id, WELD.id
     )
