@@ -212,3 +212,5 @@ def add_to_group_refusal(reason: AddToGroupRefusal) -> str:
 
 # Arrangement
 MENU_ARRANGE = "&Disposition"
+ACTION_AUTOMATIC_LAYOUT = "Disposition &automatique"
+ACTION_ORGANIZE = "&Organiser"

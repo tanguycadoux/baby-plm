@@ -11,6 +11,11 @@ GRID_COLUMNS = 5
 GRID_SPACING_X = NODE_WIDTH + 60.0
 GRID_SPACING_Y = NODE_HEIGHT + 60.0
 
+LAYOUT_COLUMN_GAP = 80.0
+"""Gap between the layers of the automatic layout, left room for the arrows."""
+LAYOUT_ROW_GAP = 40.0
+"""Gap between the items stacked in a layer of the automatic layout."""
+
 ARROW_SIZE = 10.0
 EDGE_WIDTH = 1.5
 EDGE_SELECTED_WIDTH = 3.0

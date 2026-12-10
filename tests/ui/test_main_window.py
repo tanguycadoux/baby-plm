@@ -11,6 +11,7 @@ from pytestqt.qtbot import QtBot
 
 from baby_plm.app import AddOperation, Document
 from baby_plm.domain import Operation
+from baby_plm.ui import strings
 from baby_plm.ui.main_window import MainWindow
 from baby_plm.ui.node_editor import style
 from baby_plm.ui.operation_types_dialog import OperationTypesDialog
@@ -443,5 +444,7 @@ def test_arrange_menu_follows_the_selection(window: MainWindow) -> None:
     window.node_scene.select_operations([])
     window.arrange_menu.aboutToShow.emit()
     actions = [a for a in window.arrange_menu.actions() if not a.isSeparator()]
-    assert actions
-    assert not any(a.isEnabled() for a in actions)
+    layout = (strings.ACTION_AUTOMATIC_LAYOUT, strings.ACTION_ORGANIZE)
+    arranging = [a for a in actions if a.text() not in layout]
+    assert arranging
+    assert not any(a.isEnabled() for a in arranging)

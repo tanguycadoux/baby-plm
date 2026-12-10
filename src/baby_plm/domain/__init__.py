@@ -19,7 +19,7 @@ from baby_plm.domain.errors import (
     UnknownOperationError,
     UnknownOperationTypeError,
 )
-from baby_plm.domain.layout import Position
+from baby_plm.domain.layout import LayoutMode, Position
 from baby_plm.domain.operation import ImageRef, Operation, OperationId, new_operation_id
 from baby_plm.domain.operation_type import (
     ASSEMBLY,
@@ -84,6 +84,7 @@ __all__ = [
     "InvalidOperationTypeNameError",
     "InvalidPrefixError",
     "IsolatedOperationWarning",
+    "LayoutMode",
     "Operation",
     "OperationId",
     "OperationType",

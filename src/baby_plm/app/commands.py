@@ -3,6 +3,7 @@
 from baby_plm.app.command import Command
 from baby_plm.domain import (
     Dependency,
+    LayoutMode,
     Operation,
     OperationId,
     OperationType,
@@ -170,6 +171,27 @@ class SetCollapsed(Command):
 
     def undo(self, project: Project) -> None:
         project.set_collapsed(self._operation_id, self._old)
+
+
+class SetLayoutMode(Command):
+    """Choose between manual and automatic layout (presentation state)."""
+
+    def __init__(self, mode: LayoutMode) -> None:
+        self._new = mode
+        self._old = LayoutMode.MANUAL
+
+    @property
+    def text(self) -> str:
+        if self._new is LayoutMode.AUTOMATIC:
+            return "Disposition automatique"
+        return "Disposition manuelle"
+
+    def redo(self, project: Project) -> None:
+        self._old = project.layout_mode
+        project.layout_mode = self._new
+
+    def undo(self, project: Project) -> None:
+        project.layout_mode = self._old
 
 
 class AddDependency(Command):

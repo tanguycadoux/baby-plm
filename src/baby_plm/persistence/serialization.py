@@ -4,8 +4,8 @@ This module is pure: no file access. Durations are stored as an integer
 number of seconds (``estimated_duration_seconds``), dates as ISO 8601
 strings and ids as UUID strings. Only custom operation types are
 written: built-in ones exist in every project. Node positions and the
-collapsed state of groups live in a separate ``layout`` section: they are
-presentation data, not business data.
+collapsed state of groups live in a separate ``layout`` section, with the
+layout mode: they are presentation data, not business data.
 """
 
 import math
@@ -19,6 +19,7 @@ from baby_plm.domain import (
     DomainError,
     DurationMode,
     ImageRef,
+    LayoutMode,
     Operation,
     OperationId,
     OperationType,
@@ -52,6 +53,7 @@ def project_to_dict(project: Project) -> JsonObject:
             "dependencies": [_dependency_to_dict(d) for d in project.dependencies],
         },
         "layout": {
+            "mode": project.layout_mode.value,
             "positions": _positions_to_dict(project),
             "collapsed": _collapsed_to_list(project),
         },
@@ -179,7 +181,15 @@ def _build_project(data: JsonObject) -> Project:
         project.move_operation(_parse_id(key), _position_from_json(value, key))
     for value in _get_list(layout, "collapsed", "layout"):
         project.set_collapsed(_parse_id_json(value, "collapsed group"), True)
+    project.layout_mode = _layout_mode_from_json(layout)
     return project
+
+
+def _layout_mode_from_json(layout: JsonObject) -> LayoutMode:
+    # Optional: files written before the layout mode existed are manual.
+    if "mode" not in layout:
+        return LayoutMode.MANUAL
+    return LayoutMode(_get_str(layout, "mode", "layout"))
 
 
 def _operation_type_from_dict(data: JsonObject) -> OperationType:
