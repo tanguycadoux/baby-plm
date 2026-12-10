@@ -490,3 +490,17 @@ part :
 - l'**export PowerPoint** (`export`) consomme lui aussi cette suite.
 
 Les cycles étant interdits dans l'éditeur, l'ordre existe toujours.
+
+### Alignement et répartition
+
+- Menu **Disposition** (et sous-menu du menu contextuel d'un nœud) : aligner à
+  gauche, au centre, à droite, en haut, au milieu, en bas (au moins deux
+  éléments sélectionnés) ; répartir horizontalement ou verticalement
+  (au moins trois).
+- Les calculs sont des fonctions pures de `app.arrangement`
+  (`alignment_offsets`, `distribution_offsets`) sur les rectangles des
+  éléments fournis par la vue. Le premier et le dernier élément d'une
+  répartition ne bougent pas.
+- Seuls les éléments les plus extérieurs de la sélection comptent. Un cadre
+  déplacé, comme un groupe replié, emporte son contenu. Chaque action est une
+  seule entrée d'historique.

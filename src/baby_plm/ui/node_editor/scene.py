@@ -23,9 +23,15 @@ from PySide6.QtWidgets import (
 
 from baby_plm.app import (
     AddToGroupRefusal,
+    Alignment,
+    Box,
+    Distribution,
     Document,
+    Offset,
     add_to_group,
     add_to_group_refusal,
+    alignment_offsets,
+    arrange_operations,
     can_group_operations,
     can_ungroup_operation,
     can_ungroup_operations,
@@ -34,12 +40,14 @@ from baby_plm.app import (
     create_operation,
     cut_operations,
     decode_clipboard,
+    distribution_offsets,
     duplicate_operations,
     encode_clipboard,
     group_operations,
     link_operations,
     link_refusal,
     move_operations,
+    outermost_operations,
     paste_operations,
     remove_elements,
     set_group_collapsed,
@@ -78,6 +86,8 @@ CUT_SHORTCUT = QKeySequence.StandardKey.Cut
 COPY_SHORTCUT = QKeySequence.StandardKey.Copy
 PASTE_SHORTCUT = QKeySequence.StandardKey.Paste
 DUPLICATE_SHORTCUT = QKeySequence("Ctrl+D")
+MIN_ALIGNED = 2
+MIN_DISTRIBUTED = 3
 CLIPBOARD_MIME_TYPE = "application/x-baby-plm-operations"
 """Clipboard format of copied operations: the content of a project file."""
 
@@ -767,6 +777,75 @@ class NodeScene(QGraphicsScene):
             )
         return type_menu
 
+    # Alignment
+
+    def can_align_selection(self) -> bool:
+        """Whether at least two items are selected (outermost ones only)."""
+        return len(self._arranged_boxes()) >= MIN_ALIGNED
+
+    def can_distribute_selection(self) -> bool:
+        """Whether at least three items are selected (outermost ones only)."""
+        return len(self._arranged_boxes()) >= MIN_DISTRIBUTED
+
+    def align_selection(self, alignment: Alignment) -> None:
+        """Line the selected items up, as one history entry."""
+        boxes = self._arranged_boxes()
+        self._arrange(alignment_offsets(boxes, alignment), alignment.text)
+
+    def distribute_selection(self, distribution: Distribution) -> None:
+        """Space the selected items evenly, as one history entry."""
+        boxes = self._arranged_boxes()
+        self._arrange(distribution_offsets(boxes, distribution), distribution.text)
+
+    def _arranged_boxes(self) -> dict[OperationId, Box]:
+        """Box of each selected item that is not inside another selected one."""
+        if self._document is None:
+            return {}
+        outermost = outermost_operations(
+            self._document.project, self.selected_operation_ids()
+        )
+        boxes: dict[OperationId, Box] = {}
+        for operation_id in outermost:
+            rect = self._items[operation_id].sceneBoundingRect()
+            boxes[operation_id] = Box(rect.x(), rect.y(), rect.width(), rect.height())
+        return boxes
+
+    def _arrange(self, offsets: dict[OperationId, Offset], text: str) -> None:
+        """Move the items by the offsets, with their content, in one entry."""
+        if self._document is None or not offsets:
+            return
+        project = self._document.project
+        moves: dict[OperationId, Position] = {}
+        for operation_id, offset in offsets.items():
+            delta = QPointF(offset.dx, offset.dy)
+            for moved in [operation_id, *project.descendants_of(operation_id)]:
+                moves[moved] = _shifted(self._position_of(moved), delta)
+        arrange_operations(self._document.undo_stack, moves, text)
+
+    def add_arrange_menu(self, menu: QMenu) -> QMenu:
+        """Add the « Disposition » submenu aligning and distributing the selection."""
+        arrange = menu.addMenu(strings.MENU_ARRANGE)
+        self.fill_arrange_menu(arrange)
+        return arrange
+
+    def fill_arrange_menu(self, menu: QMenu) -> None:
+        """Fill ``menu`` with the alignment and distribution actions."""
+        can_align = self.can_align_selection()
+        for alignment in Alignment:
+            action = menu.addAction(alignment.text)
+            action.setEnabled(can_align)
+            action.triggered.connect(
+                lambda _=False, a=alignment: self.align_selection(a)
+            )
+        menu.addSeparator()
+        can_distribute = self.can_distribute_selection()
+        for distribution in Distribution:
+            action = menu.addAction(distribution.text)
+            action.setEnabled(can_distribute)
+            action.triggered.connect(
+                lambda _=False, d=distribution: self.distribute_selection(d)
+            )
+
     # Clipboard
 
     def can_copy_selection(self) -> bool:
@@ -925,6 +1004,7 @@ class NodeScene(QGraphicsScene):
         ungroup.setEnabled(self.can_ungroup_selection())
         ungroup.triggered.connect(self.ungroup_selection)
         self.add_type_menu(menu)
+        self.add_arrange_menu(menu)
         group_id = item.operation_id
         if self._document is not None and self._document.project.is_group(group_id):
             text = (

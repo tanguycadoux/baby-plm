@@ -249,6 +249,8 @@ class MainWindow(QMainWindow):
         edit_menu.addActions([self.group_action, self.ungroup_action])
         project_menu = self._menu(strings.MENU_PROJECT)
         project_menu.addAction(self.operation_types_action)
+        self.arrange_menu = self._menu(strings.MENU_ARRANGE)
+        self.arrange_menu.aboutToShow.connect(self._fill_arrange_menu)
         view_menu = self._menu(strings.MENU_VIEW)
         view_menu.addActions([self.zoom_in_action, self.zoom_out_action])
         view_menu.addSeparator()
@@ -256,6 +258,10 @@ class MainWindow(QMainWindow):
         view_menu.addSeparator()
         view_menu.addAction(self.operation_tree.toggleViewAction())
         view_menu.addAction(self.operation_details.toggleViewAction())
+
+    def _fill_arrange_menu(self) -> None:
+        self.arrange_menu.clear()
+        self.node_scene.fill_arrange_menu(self.arrange_menu)
 
     def _menu(self, title: str) -> QMenu:
         menu = self.menuBar().addMenu(title)

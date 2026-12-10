@@ -402,3 +402,11 @@ def test_operation_types_dialog_edits_the_document(window: MainWindow) -> None:
     assert window.undo_action.text() == "&Annuler Ajouter le type"
     window.undo_action.trigger()
     assert window.document.project.custom_operation_types == ()
+
+
+def test_arrange_menu_follows_the_selection(window: MainWindow) -> None:
+    window.node_scene.select_operations([])
+    window.arrange_menu.aboutToShow.emit()
+    actions = [a for a in window.arrange_menu.actions() if not a.isSeparator()]
+    assert actions
+    assert not any(a.isEnabled() for a in actions)

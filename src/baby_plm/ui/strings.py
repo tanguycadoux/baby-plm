@@ -208,3 +208,7 @@ ADD_TO_GROUP_REFUSALS = {
 def add_to_group_refusal(reason: AddToGroupRefusal) -> str:
     """Why operations dragged in the node editor cannot enter a group."""
     return ADD_TO_GROUP_REFUSALS[reason]
+
+
+# Arrangement
+MENU_ARRANGE = "&Disposition"
