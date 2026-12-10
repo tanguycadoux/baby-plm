@@ -21,7 +21,7 @@ from baby_plm.domain.errors import (
     UnknownOperationTypeError,
 )
 from baby_plm.domain.hierarchy import Hierarchy
-from baby_plm.domain.layout import Position
+from baby_plm.domain.layout import LayoutMode, Position
 from baby_plm.domain.operation import Operation, OperationId
 from baby_plm.domain.operation_type import (
     BUILT_IN_OPERATION_TYPES,
@@ -93,6 +93,7 @@ class Project:
         self._dependencies: dict[Dependency, None] = {}  # ordered set
         self._positions: dict[OperationId, Position] = {}
         self._collapsed: set[OperationId] = set()
+        self.layout_mode = LayoutMode.MANUAL
         self._hierarchy = Hierarchy()
         self._operation_types: dict[OperationTypeId, OperationType] = {
             t.id: t for t in BUILT_IN_OPERATION_TYPES

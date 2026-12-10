@@ -5,6 +5,7 @@ from the business model.
 """
 
 from dataclasses import dataclass
+from enum import Enum
 
 
 @dataclass(frozen=True, slots=True)
@@ -13,3 +14,14 @@ class Position:
 
     x: float
     y: float
+
+
+class LayoutMode(Enum):
+    """How the nodes of the node view are placed.
+
+    ``MANUAL``: the user places them freely. ``AUTOMATIC``: the view
+    computes their places from the dependencies, after every change.
+    """
+
+    MANUAL = "manual"
+    AUTOMATIC = "automatic"

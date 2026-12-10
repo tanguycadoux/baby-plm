@@ -459,6 +459,7 @@ Structure de `project.json` (version 2) :
     "dependencies": [{ "upstream": "8c1e…", "downstream": "71d9…" }]
   },
   "layout": {
+    "mode": "manual",
     "positions": { "8c1e…": { "x": 0.0, "y": 120.5 } },
     "collapsed": ["4f02…"]
   }
@@ -478,7 +479,8 @@ Structure de `project.json` (version 2) :
 - L'ordre des types, des opérations et des dépendances est conservé. Un
   groupe peut figurer après ses enfants dans la liste des opérations : les
   parents sont rattachés une fois toutes les opérations lues.
-- La section `layout`, à part du modèle métier, contient les positions des
+- La section `layout`, à part du modèle métier, contient le mode de
+  disposition (`mode`, facultatif : `manual` par défaut), les positions des
   nœuds et la liste des groupes **repliés** (`collapsed`, dans l'ordre des
   opérations).
 - `persistence` expose `save_project(chemin, projet, images)` et
@@ -528,3 +530,41 @@ Les cycles étant interdits dans l'éditeur, l'ordre existe toujours.
 - Seuls les éléments les plus extérieurs de la sélection comptent. Un cadre
   déplacé, comme un groupe replié, emporte son contenu. Chaque action est une
   seule entrée d'historique.
+
+### Disposition automatique
+
+- Le projet a un **mode de disposition** (`Project.layout_mode`,
+  `LayoutMode`) : manuel (par défaut) ou automatique. Il est enregistré
+  dans la section `layout` du fichier (`"mode": "manual"` ou
+  `"automatic"`) ; un fichier sans cette clé est en mode manuel.
+- L'algorithme est une fonction pure de `app.auto_layout`
+  (`automatic_layout`), sur les tailles des éléments fournies par la vue
+  (`LayoutMetrics`) :
+  - disposition en **couches**, de gauche à droite dans le sens des
+    dépendances : la couche d'un élément est la longueur du plus long
+    chemin qui y mène ;
+  - les éléments d'une couche sont **empilés verticalement**, dans un ordre
+    qui limite les croisements des flèches (heuristique du barycentre, les
+    flèches longues passant par des points virtuels dans les couches
+    qu'elles traversent), puis rapprochés de la hauteur moyenne de leurs
+    voisins pour garder les chaînes droites ;
+  - un **groupe déplié** est disposé récursivement : son contenu est
+    organisé dans le cadre, et le cadre est un bloc à son niveau. Une
+    dépendance vers une opération imbriquée compte pour le bloc qui la
+    contient. Un groupe replié est un nœud ; son contenu caché suit son
+    déplacement ;
+  - un cycle entre blocs (liaisons croisées entre groupes calculés) est
+    rompu pour la disposition ;
+  - la disposition part de l'origine de la scène.
+- Menu **Disposition** (et sous-menu du menu contextuel) :
+  - « Disposition automatique » (case à cocher) : les positions affichées
+    sont recalculées à chaque modification et ne sont pas enregistrées ; on
+    ne déplace pas les nœuds à la main, et l'alignement, la répartition et
+    « Organiser » sont désactivés. Les positions manuelles enregistrées
+    restent dans le projet ;
+  - la décocher repasse en mode manuel en enregistrant les positions
+    calculées, point de départ de la disposition manuelle ;
+  - « Organiser » (mode manuel) applique la disposition automatique une
+    fois ;
+  - chacune de ces actions est une seule entrée d'historique
+    (`app.set_layout_mode`, `app.organize`).

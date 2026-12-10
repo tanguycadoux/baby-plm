@@ -143,7 +143,7 @@ def test_arrange_menu_entries(scene: NodeScene) -> None:
     menu = QMenu()
     scene.fill_arrange_menu(menu)
     actions = [a for a in menu.actions() if not a.isSeparator()]
-    assert len(actions) == len(Alignment) + len(Distribution)
+    assert len(actions) == 2 + len(Alignment) + len(Distribution)
     enabled = {a.text(): a.isEnabled() for a in actions}
     assert enabled[Alignment.LEFT.text]
     assert not enabled[Distribution.HORIZONTAL.text]

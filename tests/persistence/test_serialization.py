@@ -7,7 +7,14 @@ from typing import Any
 
 import pytest
 
-from baby_plm.domain import ImageRef, Operation, OperationId, Position, Project
+from baby_plm.domain import (
+    ImageRef,
+    LayoutMode,
+    Operation,
+    OperationId,
+    Position,
+    Project,
+)
 from baby_plm.persistence import (
     FORMAT_VERSION,
     InvalidProjectContentError,
@@ -157,6 +164,25 @@ def test_referenced_images_are_unique_and_ordered(project: Project) -> None:
 # Round trip
 
 
+def test_layout_mode_is_written_in_layout(project: Project) -> None:
+    assert project_to_dict(project)["layout"]["mode"] == "manual"
+    project.layout_mode = LayoutMode.AUTOMATIC
+    assert project_to_dict(project)["layout"]["mode"] == "automatic"
+
+
+def test_round_trip_keeps_the_automatic_layout_mode(project: Project) -> None:
+    project.layout_mode = LayoutMode.AUTOMATIC
+    assert_same_project(project_from_dict(project_to_dict(project)), project)
+
+
+def test_missing_layout_mode_reads_as_manual(project: Project) -> None:
+    project.layout_mode = LayoutMode.AUTOMATIC
+    data = project_to_dict(project)
+    del data["layout"]["mode"]
+
+    assert project_from_dict(data).layout_mode is LayoutMode.MANUAL
+
+
 def test_round_trip_keeps_everything(project: Project) -> None:
     assert_same_project(project_from_dict(project_to_dict(project)), project)
 
@@ -273,6 +299,8 @@ INVALID_CONTENT: dict[str, Mutation] = {
     "missing duration mode": lambda d: _first_operation(d).pop("duration_mode"),
     "unknown duration mode": lambda d: _first_operation(d).update(duration_mode="auto"),
     "missing collapsed": lambda d: d["layout"].pop("collapsed"),
+    "unknown layout mode": lambda d: d["layout"].update(mode="diagonal"),
+    "layout mode not a string": lambda d: d["layout"].update(mode=1),
     "collapsed not a list": lambda d: d["layout"].update(collapsed={}),
     "collapsed id not a string": lambda d: d["layout"].update(collapsed=[1]),
     "invalid collapsed id": lambda d: d["layout"].update(collapsed=["nope"]),
