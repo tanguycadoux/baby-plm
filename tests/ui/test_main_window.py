@@ -4,14 +4,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QKeySequence
+from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtGui import QCursor, QKeySequence
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
 from baby_plm.app import AddOperation, Document
 from baby_plm.domain import Operation
 from baby_plm.ui.main_window import MainWindow
+from baby_plm.ui.node_editor import style
 from baby_plm.ui.operation_types_dialog import OperationTypesDialog
 from baby_plm.ui.prompts import SaveChoice
 
@@ -306,6 +307,40 @@ def test_new_operation_action_creates_a_selected_operation(window: MainWindow) -
     (operation_id,) = window.document.project.operations
     assert window.node_scene.selected_operation_ids() == [operation_id]
     assert window.isWindowModified()
+
+
+def test_new_operation_action_uses_the_mouse_position_over_the_view(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window.show()
+    viewport = window.node_view.viewport()
+    point = QPoint(40, 30)
+    monkeypatch.setattr(QCursor, "pos", lambda: viewport.mapToGlobal(point))
+
+    expected = window.node_view.mapToScene(point)
+
+    window.new_operation_action.trigger()
+
+    (position,) = window.document.project.positions.values()
+    assert position.x == pytest.approx(expected.x() - style.NODE_WIDTH / 2)
+    assert position.y == pytest.approx(expected.y() - style.NODE_HEIGHT / 2)
+
+
+def test_new_operation_action_falls_back_to_the_view_center(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window.show()
+    viewport = window.node_view.viewport()
+    outside = viewport.mapToGlobal(QPoint(-50, -50))
+    monkeypatch.setattr(QCursor, "pos", lambda: outside)
+
+    center = window.node_view.mapToScene(viewport.rect().center())
+
+    window.new_operation_action.trigger()
+
+    (position,) = window.document.project.positions.values()
+    assert position.x == pytest.approx(center.x() - style.NODE_WIDTH / 2)
+    assert position.y == pytest.approx(center.y() - style.NODE_HEIGHT / 2)
 
 
 def test_delete_action_follows_the_selection(window: MainWindow) -> None:
