@@ -29,6 +29,7 @@ ACTION_PASTE = "C&oller"
 ACTION_DUPLICATE = "D&upliquer"
 ACTION_GROUP = "&Grouper"
 ACTION_UNGROUP = "&Dégrouper"
+ACTION_MAKE_GROUP = "&Transformer en groupe"
 ACTION_DISSOLVE = "Dissoudre le &groupe"
 ACTION_COLLAPSE = "&Replier le groupe"
 ACTION_EXPAND = "Dé&plier le groupe"
@@ -206,7 +207,6 @@ def link_refusal(reason: LinkRefusal) -> str:
 
 # Dropping operations into a group
 ADD_TO_GROUP_REFUSALS = {
-    AddToGroupRefusal.NOT_A_GROUP: "Cette opération n'est pas un groupe",
     AddToGroupRefusal.ALREADY_INSIDE: "Ces opérations sont déjà dans ce groupe",
     AddToGroupRefusal.NESTED: "Un groupe ne peut pas entrer dans son propre contenu",
     AddToGroupRefusal.DEPENDENCY: (

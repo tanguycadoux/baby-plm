@@ -194,3 +194,47 @@ def test_dropping_several_operations_is_one_history_entry(
     assert project.children_of(group) == (CUT.id, WELD.id, DRILL.id, other.id)
     document.undo_stack.undo()
     assert document.undo_stack.is_clean
+
+
+def test_dragging_over_an_operation_outlines_it_in_green(
+    view: NodeView, scene: NodeScene
+) -> None:
+    press_and_move(view, scene, PAINT.id, scene.node(DRILL.id).center())
+
+    assert scene.node(DRILL.id).highlight is LinkHighlight.VALID
+    assert scene.drop_group == DRILL.id
+
+
+def test_dropping_on_an_operation_makes_it_a_group(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    target = scene.node(DRILL.id).center()
+
+    press_and_move(view, scene, PAINT.id, target)
+    dropped = scene.node(PAINT.id).scenePos()
+    release(view, target)
+
+    project = document.project
+    assert project.children_of(DRILL.id) == (PAINT.id,)
+    frame = scene.frame(DRILL.id)
+    node = scene.node(PAINT.id)
+    assert node.parentItem() is frame
+    assert node.scenePos() == dropped
+    assert document.undo_stack.undo_text == "Ajouter au groupe"
+    document.undo_stack.undo()
+    assert not project.is_group(DRILL.id)
+    assert scene.node(DRILL.id).highlight is None
+    assert document.undo_stack.is_clean
+
+
+def test_operation_linked_to_the_target_is_refused(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    document.undo_stack.push(AddDependency(Dependency(DRILL.id, PAINT.id)))
+    target = scene.node(PAINT.id).center()
+
+    press_and_move(view, scene, DRILL.id, target)
+
+    assert scene.node(PAINT.id).highlight is LinkHighlight.INVALID
+    assert scene.drop_group is None
+    assert scene.drop_message
