@@ -66,6 +66,7 @@ from baby_plm.app.editing import (
     ungroup_operations,
     ungroup_refusal,
 )
+from baby_plm.app.group_ports import group_port_links
 from baby_plm.app.linking import (
     LinkRefusal,
     LinkRefusedError,
@@ -177,6 +178,7 @@ __all__ = [
     "duplicate_operations",
     "encode_clipboard",
     "group_operations",
+    "group_port_links",
     "group_refusal",
     "groups_to_link_instead",
     "image_format",

@@ -16,7 +16,7 @@ from baby_plm.domain import Operation, OperationId
 from baby_plm.ui.node_editor import style
 
 if TYPE_CHECKING:
-    from baby_plm.ui.node_editor.edge_item import DependencyEdge
+    from baby_plm.ui.node_editor.edge_item import AttachedArrow
 
 GraphicsItemChange = QGraphicsItem.GraphicsItemChange
 GraphicsItemFlag = QGraphicsItem.GraphicsItemFlag
@@ -49,7 +49,7 @@ class OperationItem(QGraphicsItem):
     def __init__(self, operation: Operation) -> None:
         super().__init__()
         self._operation = operation
-        self._edges: list[DependencyEdge] = []
+        self._edges: list[AttachedArrow] = []
         self._highlight: LinkHighlight | None = None
         self._hovered = False
         self._linking = False
@@ -179,10 +179,10 @@ class OperationItem(QGraphicsItem):
     def scene_rect(self) -> QRectF:
         return self.mapRectToScene(self.boundingRect())
 
-    def attach_edge(self, edge: "DependencyEdge") -> None:
+    def attach_edge(self, edge: "AttachedArrow") -> None:
         self._edges.append(edge)
 
-    def detach_edge(self, edge: "DependencyEdge") -> None:
+    def detach_edge(self, edge: "AttachedArrow") -> None:
         self._edges.remove(edge)
 
     def adjust_edges(self) -> None:
