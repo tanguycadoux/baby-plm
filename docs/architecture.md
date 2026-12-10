@@ -403,6 +403,22 @@ nodale (une seule entrée d'historique).
   (`app.remove_elements`). Les liaisons déduites entre les ports d'un
   groupe et ses enfants ne se sélectionnent pas : on supprime les
   dépendances entre enfants, ou celles du groupe.
+- **Insérer une opération sur une flèche** A → B la remplace par
+  A → nouvelle → B, en une seule entrée d'historique (« Insérer une
+  opération », `app.insert_operation`) : un Annuler restaure la flèche
+  d'origine. Mêmes gestes que pour créer une opération sur le fond :
+  - menu contextuel d'une flèche : « Insérer une opération » (avant
+    « Supprimer ») ;
+  - double-clic sur une flèche ;
+  - touche Insert : sur la flèche survolée par la souris ; sinon, si une
+    seule flèche est sélectionnée, sur celle-ci ; sinon, création habituelle
+    sous la souris ou au centre de la vue.
+
+  La nouvelle opération (« Nouvelle opération », type par défaut) est
+  centrée sous le pointeur, ou au milieu de la flèche sélectionnée, puis
+  sélectionnée seule. Elle est la sœur de A et B : dans le même groupe
+  qu'eux, juste après A dans l'ordre des opérations. Aucune boucle ne peut
+  apparaître, puisque A → B n'en formait pas.
 
 ### Avertissements de validation
 
