@@ -1,8 +1,10 @@
 """Tests for the side panel listing the operations."""
 
+from collections.abc import Iterator
+
 import pytest
 from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QGuiApplication, QKeySequence
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QMenu, QTreeWidgetItem
 from pytestqt.qtbot import QtBot
@@ -425,6 +427,18 @@ def test_context_menu_dissolves_the_group(
     assert dock.selected_operation_ids() == [CUT.id, WELD.id]
 
 
+@pytest.fixture
+def clipboard(qtbot: QtBot) -> Iterator[None]:
+    """Empty clipboard, emptied again after the test.
+
+    Leaving copied operations on it makes the interpreter crash on exit.
+    """
+    QGuiApplication.clipboard().clear()
+    yield
+    QGuiApplication.clipboard().clear()
+
+
+@pytest.mark.usefixtures("clipboard")
 def test_context_menu_copies_and_pastes_into_the_group(
     dock: OperationTreeDock, document: Document, group: OperationId
 ) -> None:
