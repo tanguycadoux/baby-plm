@@ -54,6 +54,7 @@ class OperationItem(QGraphicsItem):
         self._hovered = False
         self._linking = False
         self._cover: QPixmap | None = None
+        self._warnings: tuple[str, ...] = ()
         self.setAcceptHoverEvents(True)
         self.setFlag(GraphicsItemFlag.ItemIsMovable)
         self.setFlag(GraphicsItemFlag.ItemIsSelectable)
@@ -108,6 +109,22 @@ class OperationItem(QGraphicsItem):
         """Outline the item as a valid or invalid target, or not at all."""
         if highlight != self._highlight:
             self._highlight = highlight
+            self.update()
+
+    @property
+    def warnings(self) -> tuple[str, ...]:
+        """Texts of the validation warnings concerning the item."""
+        return self._warnings
+
+    @property
+    def has_warning(self) -> bool:
+        return bool(self._warnings)
+
+    def set_warnings(self, warnings: tuple[str, ...]) -> None:
+        """Outline the item as concerned by these warnings, shown in its tooltip."""
+        if warnings != self._warnings:
+            self._warnings = warnings
+            self.setToolTip("\n".join(warnings))
             self.update()
 
     @property
@@ -204,9 +221,15 @@ class OperationItem(QGraphicsItem):
                 else style.LINK_INVALID
             )
             return QPen(color, style.LINK_HIGHLIGHT_WIDTH)
-        selected = self.isSelected()
-        color = style.NODE_BORDER_SELECTED if selected else style.NODE_BORDER
-        return QPen(color, 2.0 if selected else 1.0)
+        if self.isSelected():
+            return QPen(style.NODE_BORDER_SELECTED, 2.0)
+        if self._warnings:
+            return QPen(style.WARNING_BORDER, style.WARNING_BORDER_WIDTH)
+        return QPen(style.NODE_BORDER, 1.0)
+
+    def has_plain_border(self) -> bool:
+        """Whether the border is neither highlighted, selected nor warned."""
+        return self._highlight is None and not self.isSelected() and not self._warnings
 
     def paint_toggle(self, painter: QPainter, rect: QRectF, collapsed: bool) -> None:
         """Draw the collapse (minus) or expand (plus) button."""

@@ -58,6 +58,7 @@ from baby_plm.app import (
     set_operations_type,
     ungroup_operation,
     ungroup_operations,
+    validation_warnings,
 )
 from baby_plm.domain import (
     Dependency,
@@ -144,6 +145,9 @@ class NodeScene(QGraphicsScene):
     Dragging selected items over a group (expanded frame or collapsed
     node) outlines it, green if they can enter it, red otherwise with the
     reason next to the mouse; releasing them there adds them to the group.
+
+    Items showing operations concerned by a validation warning are
+    outlined in orange, with the warnings in their tooltip.
     """
 
     operation_activated = Signal(object)  # OperationId
@@ -271,6 +275,7 @@ class NodeScene(QGraphicsScene):
         shown = representatives(project)
         self._sync_items(project, [o for o, r in shown.items() if o == r])
         self._sync_edges(project, shown)
+        self._sync_warnings(project, shown)
         if self._link is not None and self._link.owner.scene() is not self:
             self.cancel_link()
 
@@ -296,6 +301,24 @@ class NodeScene(QGraphicsScene):
         for old in obsolete:
             self.removeItem(old)
         self._place_items(project)
+
+    def _sync_warnings(
+        self, project: Project, shown: dict[OperationId, OperationId]
+    ) -> None:
+        """Outline the items showing operations concerned by a warning.
+
+        A collapsed group carries the warnings of the operations it hides;
+        an expanded group's frame only its own.
+        """
+        texts: dict[OperationId, list[str]] = {o: [] for o in self._items}
+        for warning in validation_warnings(project):
+            text = strings.warning_text(warning)
+            for operation_id in warning.operation_ids:
+                item_texts = texts[shown[operation_id]]
+                if text not in item_texts:
+                    item_texts.append(text)
+        for operation_id, item in self._items.items():
+            item.set_warnings(tuple(texts[operation_id]))
 
     def _cover_pixmap(
         self, project: Project, operation_id: OperationId

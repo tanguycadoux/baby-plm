@@ -39,6 +39,9 @@ LINK_PREVIEW = QColor("#5f6b7a")
 LINK_VALID = QColor("#2e9d4f")
 LINK_INVALID = QColor("#d64545")
 LINK_HIGHLIGHT_WIDTH = 3.0
+WARNING_BORDER = QColor("#e08a00")
+"""Border of an item concerned by a validation warning (cycle, isolated)."""
+WARNING_BORDER_WIDTH = 2.5
 SCENE_BACKGROUND = QColor("#f4f5f7")
 
 FRAME_PADDING = 16.0

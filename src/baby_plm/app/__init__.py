@@ -101,6 +101,13 @@ from baby_plm.app.operation_types import (
     update_operation_type,
 )
 from baby_plm.app.undo_stack import Listener, UndoStack, UndoStackError
+from baby_plm.app.validation import (
+    ValidationWarning,
+    WarnedOperation,
+    WarningKind,
+    validation_warnings,
+    warnings_by_operation,
+)
 
 __all__ = [
     "AddDependency",
@@ -137,6 +144,9 @@ __all__ = [
     "UndoStackError",
     "UpdateOperation",
     "UpdateOperationType",
+    "ValidationWarning",
+    "WarnedOperation",
+    "WarningKind",
     "add_operation_image",
     "add_operation_images",
     "add_operation_type",
@@ -187,5 +197,7 @@ __all__ = [
     "ungroup_operation",
     "ungroup_operations",
     "update_operation_type",
+    "validation_warnings",
+    "warnings_by_operation",
     "with_project_extension",
 ]

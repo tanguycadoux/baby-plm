@@ -89,7 +89,7 @@ class GroupFrame(OperationItem):
         painter.setBrush(style.FRAME_TITLE_FILL)
         painter.drawPath(outline.intersected(bar))
         pen = self.border_pen()
-        if not self.isSelected() and self.highlight is None:
+        if self.has_plain_border():
             pen.setColor(style.FRAME_BORDER)
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
