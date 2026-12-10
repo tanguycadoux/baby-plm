@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import override
 
-from PySide6.QtCore import QByteArray, QMimeData, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QByteArray, QEvent, QMimeData, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QGuiApplication,
     QKeyEvent,
@@ -166,7 +166,8 @@ class NodeScene(QGraphicsScene):
         self._covers: dict[ImageRef, QPixmap] = {}
         self._edges: dict[EdgeKey, DependencyEdge] = {}
         self._edge_keys: dict[Dependency, EdgeKey] = {}
-        self._press_positions: dict[OperationId, QPointF] = {}
+        self._placed: dict[OperationId, QPointF] = {}
+        """Scene position of each item as last placed from the project."""
         self._link: LinkPreview | None = None
         self._link_target: OperationItem | None = None
         self._grabbed: OperationItem | None = None
@@ -402,6 +403,7 @@ class NodeScene(QGraphicsScene):
         frames.sort(key=lambda f: -len(project.ancestors_of(f.operation_id)))
         for frame in frames:  # innermost first
             frame.update_geometry()
+        self._placed = {o: item.scenePos() for o, item in self._items.items()}
 
     def _sync_edges(
         self, project: Project, shown: dict[OperationId, OperationId]
@@ -440,7 +442,7 @@ class NodeScene(QGraphicsScene):
         self._items.clear()  # first: clearing the scene signals a selection change
         self._edges.clear()
         self._edge_keys.clear()
-        self._press_positions.clear()
+        self._placed.clear()
         self.clear()
 
     # Moves
@@ -462,8 +464,9 @@ class NodeScene(QGraphicsScene):
                 self.toggle_collapsed(toggled)
                 event.accept()
                 return
+        if event.buttons() == event.button():
+            self._forget_interrupted_drag()
         super().mousePressEvent(event)
-        self.begin_moves()
         grabber = self.mouseGrabberItem()
         if (
             isinstance(grabber, OperationItem)
@@ -493,9 +496,20 @@ class NodeScene(QGraphicsScene):
         self.commit_moves()
         self._grabbed = None
 
-    def begin_moves(self) -> None:
-        """Remember item positions, to detect which items the user moves."""
-        self._press_positions = {i: n.scenePos() for i, n in self._items.items()}
+    def _forget_interrupted_drag(self) -> None:
+        """Make Qt forget where the items of an interrupted drag started.
+
+        Qt records the start positions of the dragged items on the first
+        move and forgets them when the grabbing item gets the release
+        with no button held. If that release never comes (item removed or
+        grab lost during the drag), the next drag starts from those stale
+        positions, or from the origin for the items missing from them.
+        Qt's own release handler, called with no button, only forgets them.
+        """
+        item = next(iter(self._items.values()), None)
+        if item is not None:
+            release = QGraphicsSceneMouseEvent(QEvent.Type.GraphicsSceneMouseRelease)
+            QGraphicsItem.mouseReleaseEvent(item, release)
 
     @property
     def drop_group(self) -> OperationId | None:
@@ -534,14 +548,17 @@ class NodeScene(QGraphicsScene):
             self._set_drop_target(target, refusal, position)
 
     def commit_moves(self) -> None:
-        """Record the items moved since the last mouse press as one command.
+        """Record the items moved since they were placed as one command.
+
+        Items are compared with where the last synchronization put them,
+        not where they were at the mouse press: a drag that started
+        without a press (after a double-click) is recorded too.
 
         Moving a frame moves its content and the group's own position;
         moving a collapsed group moves its hidden content along. If the
         selection was dropped on a group it can enter (see
         ``drag_moves``), it is added to the group in the same command.
         """
-        pressed, self._press_positions = self._press_positions, {}
         group = self._drop_group
         self._set_drop_target(None, None, QPointF())
         if self._document is None:
@@ -549,7 +566,7 @@ class NodeScene(QGraphicsScene):
         project = self._document.project
         moves: dict[OperationId, Position] = {}
         for operation_id, item in self._items.items():
-            start = pressed.get(operation_id)
+            start = self._placed.get(operation_id)
             if start is None or item.scenePos() == start:
                 continue
             delta = item.scenePos() - start

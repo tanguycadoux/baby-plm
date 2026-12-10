@@ -98,7 +98,6 @@ def test_moving_a_frame_moves_its_content_in_one_entry(
     scene: NodeScene, document: Document, group: OperationId
 ) -> None:
     group_position = document.project.positions[group]
-    scene.begin_moves()
     scene.frame(group).setPos(10, 50)
     scene.commit_moves()
 
@@ -257,7 +256,6 @@ def test_moving_a_collapsed_group_moves_its_content(
     collapse(document, group)
     start = scene.node(group).pos()
 
-    scene.begin_moves()
     scene.node(group).setPos(start + QPointF(0, 100))
     scene.commit_moves()
 
