@@ -229,6 +229,21 @@ nodale (une seule entrée d'historique).
   - La sélection est synchronisée dans les deux sens avec la vue nodale.
     Sélectionner une opération cachée dans un groupe replié sélectionne,
     dans la vue nodale, le groupe replié qui la représente, sans le déplier.
+  - Sélectionner des lignes (clic ou clavier) centre la vue nodale sur les
+    éléments sélectionnés, sans changer le zoom. Une sélection faite dans la
+    vue nodale ne la déplace pas.
+  - Le menu contextuel d'une ligne propose les actions de celui d'un nœud
+    (couper, copier, coller, dupliquer, grouper, dégrouper, type,
+    disposition, replier ou déplier et dissoudre pour un groupe, supprimer),
+    avec les mêmes commandes. Une ligne hors de la sélection est d'abord
+    sélectionnée seule. Les raccourcis (Suppr, Ctrl+X/C/V/D, Ctrl+G,
+    Ctrl+Maj+G) agissent de même quand la liste a le focus.
+  - Ces actions portent sur les **lignes sélectionnées**, y compris une
+    opération cachée dans un groupe replié (et non sur ce groupe), et jamais
+    sur les flèches sélectionnées dans la vue nodale. Coller avec un seul
+    groupe sélectionné colle dans ce groupe, décalé des copies. La
+    disposition (aligner, répartir) porte sur les éléments visibles
+    sélectionnés dans la vue nodale.
 - **Fiche de l'opération** (panneau latéral « Détails de l'opération », à
   droite, masquable depuis le menu Affichage) : libellé, type, durée,
   description et images de l'opération sélectionnée. Le poste n'y figure pas pour

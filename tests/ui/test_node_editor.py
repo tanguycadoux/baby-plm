@@ -393,3 +393,13 @@ def test_make_group_selects_the_new_child(scene: NodeScene, document: Document) 
     assert scene.frame(CUT.id).isVisible()
     assert scene.selected_operation_ids() == [child]
     assert project.operations[child].label == "Nouvelle opération"
+
+
+def test_operation_menu_offers_make_group(scene: NodeScene, document: Document) -> None:
+    menu = QMenu()
+    scene.fill_operation_menu(menu, CUT.id, [CUT.id])
+
+    action = next(a for a in menu.actions() if a.text() == "&Transformer en groupe")
+    action.trigger()
+
+    assert document.project.is_group(CUT.id)
