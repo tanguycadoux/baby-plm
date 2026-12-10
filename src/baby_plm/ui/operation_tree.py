@@ -2,8 +2,15 @@
 
 from collections.abc import Callable
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QAbstractItemView, QDockWidget, QTreeWidget, QWidget
+from PySide6.QtCore import QPoint, Qt, Signal
+from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QDockWidget,
+    QMenu,
+    QTreeWidget,
+    QWidget,
+)
 from PySide6.QtWidgets import QTreeWidgetItem as TreeItem
 from shiboken6 import isValid
 
@@ -11,6 +18,14 @@ from baby_plm.app import Document, OperationTreeNode, operation_tree
 from baby_plm.domain import OperationId
 from baby_plm.ui import strings
 from baby_plm.ui.node_editor import NodeScene
+from baby_plm.ui.node_editor.scene import (
+    COPY_SHORTCUT,
+    CUT_SHORTCUT,
+    DUPLICATE_SHORTCUT,
+    GROUP_SHORTCUT,
+    PASTE_SHORTCUT,
+    UNGROUP_SHORTCUT,
+)
 
 TYPE_COLUMN = 0
 LABEL_COLUMN = 1
@@ -30,6 +45,10 @@ class OperationTreeDock(QDockWidget):
 
     ``operations_selected`` gives the operations of the rows the user
     selects (not those following the node editor), hidden ones included.
+
+    The context menu of a row and the editing shortcuts (delete, clipboard,
+    group, ungroup) act through the node editor on the selected rows, an
+    operation hidden in a collapsed group included.
     """
 
     operations_selected = Signal(list)  # list[OperationId]
@@ -46,6 +65,9 @@ class OperationTreeDock(QDockWidget):
         self.tree.setHeaderLabels(list(strings.OPERATION_TREE_HEADERS))
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.tree.itemSelectionChanged.connect(self._select_in_scene)
+        self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._show_context_menu)
+        self._add_shortcuts()
         self.setWidget(self.tree)
         scene.selectionChanged.connect(self._follow_scene)
 
@@ -76,6 +98,54 @@ class OperationTreeDock(QDockWidget):
         wanted = set(operation_ids)
         for operation_id, item in self._items.items():
             item.setSelected(operation_id in wanted)
+
+    # Actions
+
+    def fill_context_menu(self, menu: QMenu, operation_id: OperationId) -> None:
+        """Fill ``menu`` for the row of ``operation_id``, selecting it if needed.
+
+        A row outside the selection is selected alone, as in the node editor.
+        """
+        if not self._items[operation_id].isSelected():
+            self.select_operations([operation_id])
+        self._scene.fill_operation_menu(
+            menu, operation_id, self.selected_operation_ids()
+        )
+
+    def operation_at(self, position: QPoint) -> OperationId | None:
+        """Operation of the row at ``position``, in the list's viewport."""
+        item = self.tree.itemAt(position)
+        return next((o for o, i in self._items.items() if i is item), None)
+
+    def _show_context_menu(self, position: QPoint) -> None:
+        operation_id = self.operation_at(position)
+        if operation_id is None:
+            return
+        menu = QMenu(self)
+        self.fill_context_menu(menu, operation_id)
+        menu.exec(self.tree.viewport().mapToGlobal(position))
+
+    def _add_shortcuts(self) -> None:
+        scene = self._scene
+        shortcuts: list[
+            tuple[QKeySequence | QKeySequence.StandardKey, Callable[..., object]]
+        ] = [
+            (QKeySequence.StandardKey.Delete, scene.delete),
+            (CUT_SHORTCUT, scene.cut),
+            (COPY_SHORTCUT, scene.copy),
+            (PASTE_SHORTCUT, scene.paste_next_to),
+            (DUPLICATE_SHORTCUT, scene.duplicate),
+            (GROUP_SHORTCUT, scene.group),
+            (UNGROUP_SHORTCUT, scene.ungroup),
+        ]
+        for shortcut, act in shortcuts:
+            action = QAction(self.tree)
+            action.setShortcut(shortcut)
+            action.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
+            action.triggered.connect(
+                lambda _=False, a=act: a(self.selected_operation_ids())
+            )
+            self.tree.addAction(action)
 
     # Synchronization
 

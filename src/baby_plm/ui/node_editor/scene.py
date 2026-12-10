@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import override
 
-from PySide6.QtCore import QByteArray, QMimeData, QPointF, Qt, Signal
+from PySide6.QtCore import QByteArray, QMimeData, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QGuiApplication,
     QKeyEvent,
@@ -252,6 +252,21 @@ class NodeScene(QGraphicsScene):
         wanted = {shown[o] for o in operation_ids if o in shown}
         for operation_id, item in self._items.items():
             item.setSelected(operation_id in wanted)
+
+    def _or_selection(
+        self, operation_ids: list[OperationId] | None
+    ) -> list[OperationId]:
+        """The operations if given, else the selected ones."""
+        if operation_ids is None:
+            return self.selected_operation_ids()
+        return operation_ids
+
+    def selection_rect(self) -> QRectF:
+        """Scene rectangle around the selected operations (empty if none)."""
+        rect = QRectF()
+        for operation_id in self.selected_operation_ids():
+            rect = rect.united(self._items[operation_id].sceneBoundingRect())
+        return rect
 
     @property
     def node_count(self) -> int:
@@ -769,26 +784,26 @@ class NodeScene(QGraphicsScene):
             self._items[group_id].setSelected(True)
 
     def can_group_selection(self) -> bool:
-        selection = self.selected_operation_ids()
-        return self._document is not None and can_group_operations(
-            self._document.project, selection
-        )
+        return self.can_group(self.selected_operation_ids())
 
     def group_selection(self) -> None:
         """Group the selected operations and select the new group."""
-        if self._document is None or not self.can_group_selection():
-            return
-        group = group_operations(
-            self._document.undo_stack, self.selected_operation_ids()
+        self.group(self.selected_operation_ids())
+
+    def can_group(self, operation_ids: list[OperationId]) -> bool:
+        return self._document is not None and can_group_operations(
+            self._document.project, operation_ids
         )
-        self.clearSelection()
-        self._items[group.id].setSelected(True)
+
+    def group(self, operation_ids: list[OperationId]) -> None:
+        """Group the operations and select the new group."""
+        if self._document is None or not self.can_group(operation_ids):
+            return
+        group = group_operations(self._document.undo_stack, operation_ids)
+        self.select_operations([group.id])
 
     def can_ungroup_selection(self) -> bool:
-        selection = self.selected_operation_ids()
-        return self._document is not None and can_ungroup_operations(
-            self._document.project, selection
-        )
+        return self.can_ungroup(self.selected_operation_ids())
 
     def ungroup_selection(self) -> None:
         """Take the selected operations out of their group, one level up.
@@ -796,9 +811,18 @@ class NodeScene(QGraphicsScene):
         They keep their place on screen and stay selected; the group's
         frame shrinks around its remaining children.
         """
-        if self._document is None or not self.can_ungroup_selection():
+        self.ungroup(self.selected_operation_ids())
+
+    def can_ungroup(self, operation_ids: list[OperationId]) -> bool:
+        return self._document is not None and can_ungroup_operations(
+            self._document.project, operation_ids
+        )
+
+    def ungroup(self, operation_ids: list[OperationId]) -> None:
+        """Take the operations out of their group, one level up."""
+        if self._document is None or not self.can_ungroup(operation_ids):
             return
-        ungroup_operations(self._document.undo_stack, self.selected_operation_ids())
+        ungroup_operations(self._document.undo_stack, operation_ids)
 
     def can_dissolve_group(self, group_id: OperationId) -> bool:
         return self._document is not None and can_ungroup_operation(
@@ -811,28 +835,34 @@ class NodeScene(QGraphicsScene):
             return
         children = self._document.project.children_of(group_id)
         ungroup_operation(self._document.undo_stack, group_id)
-        self.clearSelection()
-        for child in children:
-            self._items[child].setSelected(True)
+        self.select_operations(list(children))
 
     # Operation type
 
     def set_selection_type(self, type_id: OperationTypeId) -> None:
         """Give the type to the selected operations, as one history entry."""
-        if self._document is not None:
-            set_operations_type(
-                self._document.undo_stack, self.selected_operation_ids(), type_id
-            )
+        self.set_type(self.selected_operation_ids(), type_id)
 
-    def add_type_menu(self, menu: QMenu) -> QMenu:
-        """Add the « Type » submenu setting the type of the selection."""
+    def set_type(
+        self, operation_ids: list[OperationId], type_id: OperationTypeId
+    ) -> None:
+        """Give the type to the operations, as one history entry."""
+        if self._document is not None:
+            set_operations_type(self._document.undo_stack, operation_ids, type_id)
+
+    def add_type_menu(
+        self, menu: QMenu, operation_ids: list[OperationId] | None = None
+    ) -> QMenu:
+        """Add the « Type » submenu setting the type of the operations.
+
+        The operations are the selected ones unless ``operation_ids`` is given.
+        """
         type_menu = menu.addMenu(strings.MENU_OPERATION_TYPE)
         if self._document is None:
             return type_menu
         project = self._document.project
-        selected = {
-            project.operations[o].type_id for o in self.selected_operation_ids()
-        }
+        targets = self._or_selection(operation_ids)
+        selected = {project.operations[o].type_id for o in targets}
         for operation_type in project.operation_types.values():
             action = type_menu.addAction(
                 strings.type_entry(operation_type.name, operation_type.prefix)
@@ -841,7 +871,7 @@ class NodeScene(QGraphicsScene):
             action.setChecked(selected == {operation_type.id})
             type_id = operation_type.id
             action.triggered.connect(
-                lambda _=False, t=type_id: self.set_selection_type(t)
+                lambda _=False, t=type_id: self.set_type(targets, t)
             )
         return type_menu
 
@@ -982,10 +1012,17 @@ class NodeScene(QGraphicsScene):
 
         Return whether something was copied.
         """
+        return self.copy(self.selected_operation_ids())
+
+    def copy(self, operation_ids: list[OperationId]) -> bool:
+        """Put the operations, with their content, on the clipboard.
+
+        Return whether something was copied.
+        """
         if self._document is None:
             return False
         shown = {o: self._position_of(o) for o in self._document.project.operations}
-        content = copy_operations(self._document, self.selected_operation_ids(), shown)
+        content = copy_operations(self._document, operation_ids, shown)
         if content is None:
             return False
         mime = QMimeData()
@@ -995,9 +1032,12 @@ class NodeScene(QGraphicsScene):
 
     def cut_selection(self) -> None:
         """Copy the selected operations, then remove them (one history entry)."""
-        selection = self.selected_operation_ids()
-        if self._document is not None and self.copy_selection():
-            cut_operations(self._document.undo_stack, selection)
+        self.cut(self.selected_operation_ids())
+
+    def cut(self, operation_ids: list[OperationId]) -> None:
+        """Copy the operations, then remove them (one history entry)."""
+        if self._document is not None and self.copy(operation_ids):
+            cut_operations(self._document.undo_stack, operation_ids)
 
     def can_paste(self) -> bool:
         """Whether the clipboard holds operations."""
@@ -1005,11 +1045,20 @@ class NodeScene(QGraphicsScene):
         return mime is not None and mime.hasFormat(CLIPBOARD_MIME_TYPE)
 
     def paste(self, at: QPointF | None = None) -> list[OperationId]:
+        """Paste the clipboard operations next to the selection and select them.
+
+        See ``paste_next_to``, the selection standing for its operations.
+        """
+        return self.paste_next_to(self.selected_operation_ids(), at)
+
+    def paste_next_to(
+        self, operation_ids: list[OperationId], at: QPointF | None = None
+    ) -> list[OperationId]:
         """Paste the clipboard operations and select them.
 
         The center of the pasted nodes goes to ``at`` (typically the
         mouse), or they are shifted from the copied ones if ``at`` is None.
-        They go in the selected group if exactly one group is selected,
+        They go in the group if ``operation_ids`` is exactly one group,
         else at top level. Return the ids of the top-level copies.
         """
         if self._document is None or not self.can_paste():
@@ -1020,10 +1069,9 @@ class NodeScene(QGraphicsScene):
         except ProjectFileError:
             return []
         project = self._document.project
-        selection = self.selected_operation_ids()
         parent = None
-        if len(selection) == 1 and project.is_group(selection[0]):
-            parent = selection[0]
+        if len(operation_ids) == 1 and project.is_group(operation_ids[0]):
+            parent = operation_ids[0]
         target = None if at is None else Position(at.x(), at.y())
         roots = paste_operations(
             self._document,
@@ -1037,9 +1085,16 @@ class NodeScene(QGraphicsScene):
 
     def duplicate_selection(self) -> list[OperationId]:
         """Copy the selection next to itself, without the clipboard; select it."""
+        return self.duplicate(self.selected_operation_ids())
+
+    def duplicate(self, operation_ids: list[OperationId]) -> list[OperationId]:
+        """Copy the operations next to themselves, without the clipboard.
+
+        Select the copies and return the top-level ones.
+        """
         if self._document is None:
             return []
-        roots = duplicate_operations(self._document, self.selected_operation_ids())
+        roots = duplicate_operations(self._document, operation_ids)
         if roots:
             self.select_operations(roots)
         return roots
@@ -1066,11 +1121,17 @@ class NodeScene(QGraphicsScene):
         Removing an operation removes its dependencies; removing an arrow
         removes every dependency it stands for.
         """
+        self.delete(self.selected_operation_ids(), self.selected_dependencies())
+
+    def delete(
+        self,
+        operation_ids: list[OperationId],
+        dependencies: list[Dependency] | None = None,
+    ) -> None:
+        """Remove the operations and dependencies, as one history entry."""
         if self._document is not None:
             remove_elements(
-                self._document.undo_stack,
-                self.selected_operation_ids(),
-                self.selected_dependencies(),
+                self._document.undo_stack, operation_ids, dependencies or []
             )
 
     @override
@@ -1108,32 +1169,52 @@ class NodeScene(QGraphicsScene):
         elif item is None:
             create = menu.addAction(strings.ACTION_NEW_OPERATION)
             create.triggered.connect(lambda: self.create_operation_at(position))
-            self._add_paste_action(menu, position)
+            self._add_paste_action(menu, position, self.selected_operation_ids())
         else:
             if not item.isSelected():
                 self.clearSelection()
                 item.setSelected(True)
-            self._add_item_actions(menu, item, position)
+            self.fill_operation_menu(
+                menu, item.operation_id, self.selected_operation_ids(), position
+            )
         menu.exec(event.screenPos())
         event.accept()
 
-    def _add_item_actions(
-        self, menu: QMenu, item: OperationItem, position: QPointF
+    def fill_operation_menu(
+        self,
+        menu: QMenu,
+        clicked: OperationId,
+        operation_ids: list[OperationId],
+        paste_at: QPointF | None = None,
     ) -> None:
-        self._add_clipboard_actions(menu, position)
+        """Fill the context menu of an operation, acting on ``operation_ids``.
+
+        ``clicked`` is the operation the menu was opened on: a group adds
+        the actions folding and dissolving it. Pasted operations go to
+        ``paste_at`` (see ``paste_next_to``).
+        """
+        self._add_clipboard_actions(menu, operation_ids, paste_at)
         menu.addSeparator()
         group = menu.addAction(strings.ACTION_GROUP)
         group.setShortcut(GROUP_SHORTCUT)
-        group.setEnabled(self.can_group_selection())
-        group.triggered.connect(self.group_selection)
+        group.setEnabled(self.can_group(operation_ids))
+        group.triggered.connect(lambda: self.group(operation_ids))
         ungroup = menu.addAction(strings.ACTION_UNGROUP)
         ungroup.setShortcut(UNGROUP_SHORTCUT)
-        ungroup.setEnabled(self.can_ungroup_selection())
-        ungroup.triggered.connect(self.ungroup_selection)
-        self.add_type_menu(menu)
+        ungroup.setEnabled(self.can_ungroup(operation_ids))
+        ungroup.triggered.connect(lambda: self.ungroup(operation_ids))
+        self.add_type_menu(menu, operation_ids)
         self.add_arrange_menu(menu)
-        group_id = item.operation_id
-        if self._document is not None and self._document.project.is_group(group_id):
+        if self._document is not None and self._document.project.is_group(clicked):
+            self._add_group_actions(menu, clicked)
+        menu.addSeparator()
+        delete = menu.addAction(strings.ACTION_DELETE)
+        delete.setShortcut(QKeySequence.StandardKey.Delete)
+        delete.triggered.connect(lambda: self.delete(operation_ids))
+
+    def _add_group_actions(self, menu: QMenu, group_id: OperationId) -> None:
+        item = self._items.get(group_id)
+        if item is not None:  # a group hidden in a collapsed one is not folded
             text = (
                 strings.ACTION_COLLAPSE
                 if isinstance(item, GroupFrame)
@@ -1141,29 +1222,36 @@ class NodeScene(QGraphicsScene):
             )
             toggle = menu.addAction(text)
             toggle.triggered.connect(lambda: self.toggle_collapsed(group_id))
-            dissolve = menu.addAction(strings.ACTION_DISSOLVE)
-            dissolve.triggered.connect(lambda: self.dissolve_group(group_id))
-        menu.addSeparator()
-        delete = menu.addAction(strings.ACTION_DELETE)
-        delete.triggered.connect(self.delete_selection)
+        dissolve = menu.addAction(strings.ACTION_DISSOLVE)
+        dissolve.triggered.connect(lambda: self.dissolve_group(group_id))
 
-    def _add_clipboard_actions(self, menu: QMenu, position: QPointF) -> None:
+    def _add_clipboard_actions(
+        self,
+        menu: QMenu,
+        operation_ids: list[OperationId],
+        paste_at: QPointF | None,
+    ) -> None:
         cut = menu.addAction(strings.ACTION_CUT)
         cut.setShortcut(CUT_SHORTCUT)
-        cut.triggered.connect(self.cut_selection)
+        cut.triggered.connect(lambda: self.cut(operation_ids))
         copy = menu.addAction(strings.ACTION_COPY)
         copy.setShortcut(COPY_SHORTCUT)
-        copy.triggered.connect(self.copy_selection)
-        self._add_paste_action(menu, position)
+        copy.triggered.connect(lambda: self.copy(operation_ids))
+        self._add_paste_action(menu, paste_at, operation_ids)
         duplicate = menu.addAction(strings.ACTION_DUPLICATE)
         duplicate.setShortcut(DUPLICATE_SHORTCUT)
-        duplicate.triggered.connect(self.duplicate_selection)
+        duplicate.triggered.connect(lambda: self.duplicate(operation_ids))
 
-    def _add_paste_action(self, menu: QMenu, position: QPointF) -> None:
+    def _add_paste_action(
+        self,
+        menu: QMenu,
+        at: QPointF | None,
+        next_to: list[OperationId],
+    ) -> None:
         paste = menu.addAction(strings.ACTION_PASTE)
         paste.setShortcut(PASTE_SHORTCUT)
         paste.setEnabled(self.can_paste())
-        paste.triggered.connect(lambda: self.paste(position))
+        paste.triggered.connect(lambda: self.paste_next_to(next_to, at))
 
     def _item_at(self, position: QPointF) -> OperationItem | None:
         """Topmost operation item at ``position`` (a port stands for its item)."""

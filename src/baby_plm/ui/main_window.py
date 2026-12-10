@@ -58,6 +58,9 @@ class MainWindow(QMainWindow):
         self.operation_tree.operations_selected.connect(
             self.operation_details.show_operations
         )
+        self.operation_tree.operations_selected.connect(
+            lambda _: self.node_view.center_on_selection()
+        )
         self.validation_warnings = ValidationWarningsDock(self)
         self.addDockWidget(
             Qt.DockWidgetArea.LeftDockWidgetArea, self.validation_warnings
