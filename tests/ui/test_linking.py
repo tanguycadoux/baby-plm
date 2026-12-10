@@ -2,8 +2,8 @@
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QKeyEvent, QMouseEvent, QPainterPath
-from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QCursor, QKeyEvent, QMouseEvent, QPainterPath
+from PySide6.QtWidgets import QApplication, QMenu
 from pytestqt.qtbot import QtBot
 
 from baby_plm.app import (
@@ -577,3 +577,123 @@ def test_delete_action_follows_arrow_selection(qtbot: QtBot) -> None:
     assert window.delete_action.isEnabled()
     window.delete_action.trigger()
     assert window.document.project.dependencies == ()
+
+
+# Inserting an operation on an arrow
+
+
+def inserted(
+    document: Document, upstream: OperationId, downstream: OperationId
+) -> OperationId:
+    """The operation inserted between ``upstream`` and ``downstream``."""
+    project = document.project
+    assert Dependency(upstream, downstream) not in project.dependencies
+    (new,) = set(project.successors(upstream)) & set(project.predecessors(downstream))
+    return new
+
+
+def test_double_click_on_an_arrow_inserts_an_operation(
+    view: NodeView, scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    point = edge_point(view, scene, Dependency(group, PAINT.id))
+    center = view.mapToScene(point)
+
+    send_mouse(view.viewport(), QEvent.Type.MouseButtonDblClick, point, Left)
+
+    new = inserted(document, group, PAINT.id)
+    assert document.project.parent_of(new) is None
+    assert scene.selected_operation_ids() == [new]
+    assert scene.node(new).center() == center
+    assert document.undo_stack.undo_text == "Insérer une opération"
+    document.undo_stack.undo()
+    assert Dependency(group, PAINT.id) in document.project.dependencies
+    assert not document.is_modified
+
+
+def test_double_click_on_an_arrow_in_a_group_inserts_in_the_group(
+    view: NodeView, scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    point = edge_point(view, scene, Dependency(CUT.id, WELD.id))
+
+    send_mouse(view.viewport(), QEvent.Type.MouseButtonDblClick, point, Left)
+
+    new = inserted(document, CUT.id, WELD.id)
+    assert document.project.parent_of(new) == group
+    assert scene.node(new).parentItem() is scene.frame(group)
+
+
+def test_arrow_menu_inserts_an_operation(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    edge = scene.edge(Dependency(group, PAINT.id))
+    position = edge.path().pointAtPercent(0.4)
+    menu = QMenu()
+
+    scene.fill_edge_menu(menu, edge, position)
+    actions = [a for a in menu.actions() if not a.isSeparator()]
+    assert [a.text() for a in actions] == ["&Insérer une opération", "&Supprimer"]
+    actions[0].trigger()
+
+    new = inserted(document, group, PAINT.id)
+    assert scene.node(new).center() == position
+
+
+@pytest.fixture
+def window(qtbot: QtBot) -> MainWindow:
+    """Cut -> Weld, far apart, in a shown window."""
+    window = MainWindow(prompts=FakePrompts(save_choice=SaveChoice.DISCARD))
+    qtbot.addWidget(window)
+    stack = window.document.undo_stack
+    stack.push(AddOperation(CUT, Position(0, 0)))
+    stack.push(AddOperation(WELD, Position(600, 0)))
+    stack.push(AddDependency(Dependency(CUT.id, WELD.id)))
+    window.resize(1200, 700)
+    window.show()
+    window.node_view.fit_all()
+    return window
+
+
+def put_mouse(monkeypatch: pytest.MonkeyPatch, window: MainWindow, at: QPoint) -> None:
+    viewport = window.node_view.viewport()
+    monkeypatch.setattr(QCursor, "pos", lambda: viewport.mapToGlobal(at))
+
+
+def test_insert_key_over_an_arrow_inserts_under_the_mouse(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene = window.node_scene
+    point = edge_point(window.node_view, scene, Dependency(CUT.id, WELD.id))
+    put_mouse(monkeypatch, window, point)
+
+    window.new_operation_action.trigger()
+
+    new = inserted(window.document, CUT.id, WELD.id)
+    assert scene.node(new).center() == window.node_view.mapToScene(point)
+
+
+def test_insert_key_with_a_selected_arrow_inserts_in_its_middle(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene = window.node_scene
+    edge = scene.edge(Dependency(CUT.id, WELD.id))
+    middle = edge.path().pointAtPercent(0.5)
+    edge.select()
+    put_mouse(monkeypatch, window, QPoint(-50, -50))  # outside the view
+
+    window.new_operation_action.trigger()
+
+    new = inserted(window.document, CUT.id, WELD.id)
+    assert scene.node(new).center() == middle
+    assert scene.selected_operation_ids() == [new]
+
+
+def test_insert_key_elsewhere_creates_an_unlinked_operation(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    put_mouse(monkeypatch, window, QPoint(5, 5))
+
+    window.new_operation_action.trigger()
+
+    project = window.document.project
+    assert len(project.operations) == 3
+    assert project.dependencies == (Dependency(CUT.id, WELD.id),)
