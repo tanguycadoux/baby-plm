@@ -4,7 +4,7 @@ from enum import Enum, auto
 from typing import TYPE_CHECKING, Any, override
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QPainter, QPainterPath, QPen
+from PySide6.QtGui import QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QGraphicsItem,
     QGraphicsSceneHoverEvent,
@@ -53,6 +53,7 @@ class OperationItem(QGraphicsItem):
         self._highlight: LinkHighlight | None = None
         self._hovered = False
         self._linking = False
+        self._cover: QPixmap | None = None
         self.setAcceptHoverEvents(True)
         self.setFlag(GraphicsItemFlag.ItemIsMovable)
         self.setFlag(GraphicsItemFlag.ItemIsSelectable)
@@ -122,6 +123,37 @@ class OperationItem(QGraphicsItem):
         if operation != self._operation:
             self._operation = operation
             self.update()
+
+    @property
+    def cover(self) -> QPixmap | None:
+        """Picture shown on the item (first image of the operation), if any."""
+        return self._cover
+
+    def set_cover(self, cover: QPixmap | None) -> None:
+        """Show this picture on the item, or none."""
+        if cover is None or self._cover is None:
+            changed = cover is not self._cover
+        else:
+            changed = cover.cacheKey() != self._cover.cacheKey()
+        if changed:
+            self._cover = cover
+            self.update()
+
+    def paint_cover(self, painter: QPainter, rect: QRectF) -> None:
+        """Draw the cover fitted in ``rect``, on a light square with a border."""
+        if self._cover is None:
+            return
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.setPen(QPen(style.COVER_BORDER, 1.0))
+        painter.setBrush(style.COVER_BACKGROUND)
+        painter.drawRoundedRect(rect, 3, 3)
+        inner = rect.adjusted(1, 1, -1, -1)
+        size = self._cover.size().scaled(
+            inner.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio
+        )
+        target = QRectF(QPointF(0, 0), size.toSizeF())
+        target.moveCenter(inner.center())
+        painter.drawPixmap(target, self._cover, QRectF(self._cover.rect()))
 
     def center(self) -> QPointF:
         """Center of the item, in scene coordinates."""

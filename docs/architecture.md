@@ -261,12 +261,20 @@ nodale (une seule entrée d'historique).
       fichiers image copiés. Ctrl+V ailleurs (vue nodale) n'ajoute rien ;
     - « Retirer », ou Suppr dans la zone des images, retire les images
       sélectionnées ; le menu contextuel d'une miniature permet aussi de
-      l'agrandir ou de la déplacer avant / après ;
+      l'agrandir ou de la déplacer avant / après ; on peut aussi
+      **glisser une miniature** sur une autre pour lui prendre sa place
+      (déposée dans la zone vide, elle passe en dernier) ;
     - un double-clic (ou Entrée) ouvre l'image agrandie dans une fenêtre,
       ajustée à sa taille ; la molette zoome, un double-clic la réajuste ;
     - formats acceptés : PNG, JPEG, GIF, BMP et WebP, reconnus à leurs
       premiers octets (`app.image_format`) ; un fichier qui n'est pas une
       image est signalé et ignoré, les autres sont ajoutés ;
+    - la **première image** est celle mise en avant : elle est affichée en
+      vignette dans le nœud de la vue nodale (à gauche du libellé), pour
+      une opération comme pour un groupe replié, et dans la barre de titre
+      du cadre d'un groupe déplié. Un groupe sans image propre montre la
+      première image trouvée parmi ses descendants, dans l'ordre du projet
+      (`app.cover_image`) ; sans aucune image, rien n'est affiché ;
     - chaque action forme une seule entrée d'historique (« Ajouter une
       image », « Ajouter des images », « Retirer l'image », « Déplacer
       l'image »). Une image déjà présente dans l'opération n'est pas

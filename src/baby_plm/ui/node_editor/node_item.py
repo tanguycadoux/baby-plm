@@ -45,6 +45,14 @@ class OperationNode(OperationItem):
     def toggle_rect(self) -> QRectF:
         return toggle_rect(QPointF(style.NODE_WIDTH - style.STACK_OFFSET, 0))
 
+    def cover_rect(self) -> QRectF:
+        """Square showing the first image, at the left of the box."""
+        size = style.NODE_COVER_SIZE
+        margin = style.COVER_MARGIN
+        offset = style.STACK_OFFSET if self.is_collapsed_group else 0.0
+        top = (style.NODE_HEIGHT - offset - size) / 2
+        return QRectF(margin, top, size, size)
+
     @override
     def toggle_contains(self, point: QPointF) -> bool:
         return self.is_collapsed_group and self.toggle_rect().contains(point)
@@ -64,6 +72,7 @@ class OperationNode(OperationItem):
     ) -> None:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         self._paint_box(painter)
+        self.paint_cover(painter, self.cover_rect())
         self._paint_texts(painter)
         if self._group_size is not None:
             self.paint_toggle(painter, self.toggle_rect(), collapsed=True)
@@ -86,9 +95,10 @@ class OperationNode(OperationItem):
         right = style.NODE_PADDING
         if self.is_collapsed_group:
             right += style.TOGGLE_SIZE + style.STACK_OFFSET
-        text_rect = self.boundingRect().adjusted(
-            style.NODE_PADDING, style.NODE_PADDING, -right, 0
-        )
+        left = style.NODE_PADDING
+        if self.cover is not None:
+            left = self.cover_rect().right() + style.COVER_MARGIN
+        text_rect = self.boundingRect().adjusted(left, style.NODE_PADDING, -right, 0)
         base_font = QFont(painter.font())
         title_font = QFont(base_font)
         title_font.setBold(True)

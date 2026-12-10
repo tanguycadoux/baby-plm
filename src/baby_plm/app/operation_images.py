@@ -19,7 +19,7 @@ from pathlib import Path
 
 from baby_plm.app.commands import UpdateOperation
 from baby_plm.app.document import Document
-from baby_plm.domain import ImageRef, OperationId
+from baby_plm.domain import ImageRef, OperationId, Project
 
 ADD_IMAGE_TEXT = "Ajouter une image"
 ADD_IMAGES_TEXT = "Ajouter des images"
@@ -149,3 +149,16 @@ def move_operation_image(
     if tuple(images) != operation.images:
         updated = replace(operation, images=tuple(images))
         document.undo_stack.push(UpdateOperation(updated, MOVE_IMAGE_TEXT))
+
+
+def cover_image(project: Project, operation_id: OperationId) -> ImageRef | None:
+    """Image standing for the operation in the graph: its first one.
+
+    A group without images of its own shows the first image found among
+    its descendants, in project order. None if there is no image at all.
+    """
+    for candidate in (operation_id, *project.descendants_of(operation_id)):
+        images = project.get_operation(candidate).images
+        if images:
+            return images[0]
+    return None

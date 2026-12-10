@@ -19,7 +19,11 @@ from pytestqt.qtbot import QtBot
 from baby_plm.app import AddOperation, Document, add_operation_images, image_ref
 from baby_plm.domain import ImageRef, Operation, Position
 from baby_plm.ui.main_window import MainWindow
-from baby_plm.ui.operation_images import ImageViewerDialog, OperationImagesWidget
+from baby_plm.ui.operation_images import (
+    REORDER_MIME_TYPE,
+    ImageViewerDialog,
+    OperationImagesWidget,
+)
 from tests.app.test_operation_images import png
 from tests.ui.test_main_window import FakePrompts
 
@@ -410,3 +414,62 @@ def test_images_are_saved_and_shown_after_reopening(
     images = window.operation_details.images
     assert shown_refs(images) == refs
     assert window.document.images[refs[0]] == png(1)
+
+
+# Reordering
+
+
+def drop_thumbnail(
+    images: OperationImagesWidget, ref: ImageRef, row: int | None
+) -> None:
+    """Drop the thumbnail of ``ref`` on the thumbnail at ``row`` (None: empty area)."""
+    mime = QMimeData()
+    mime.setData(REORDER_MIME_TYPE, ref.encode())
+    if row is None:
+        position = QPointF(images.list.viewport().width() - 2, images.list.height() - 2)
+    else:
+        position = QPointF(images.list.visualItemRect(images.list.item(row)).center())
+    event = QDropEvent(
+        position,
+        Qt.DropAction.MoveAction,
+        mime,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    images.list.dropEvent(event)
+
+
+def test_drag_a_thumbnail_onto_another_reorders(
+    images: OperationImagesWidget, document: Document
+) -> None:
+    a, b, c = add_operation_images(document, CUT.id, [png(1), png(2), png(3)])
+
+    drop_thumbnail(images, c, 0)
+
+    assert cut_images(document) == (c, a, b)
+    assert shown_refs(images) == [c, a, b]
+    assert document.undo_stack.undo_text == "Déplacer l'image"
+
+    document.undo_stack.undo()
+    assert cut_images(document) == (a, b, c)
+
+
+def test_drop_a_thumbnail_on_the_empty_area_puts_it_last(
+    images: OperationImagesWidget, document: Document
+) -> None:
+    a, b = add_operation_images(document, CUT.id, [png(1), png(2)])
+
+    drop_thumbnail(images, a, None)
+
+    assert cut_images(document) == (b, a)
+
+
+def test_drop_a_thumbnail_on_itself_records_nothing(
+    images: OperationImagesWidget, document: Document
+) -> None:
+    a, _ = add_operation_images(document, CUT.id, [png(1), png(2)])
+    document.undo_stack.set_clean()
+
+    drop_thumbnail(images, a, 0)
+
+    assert not document.is_modified

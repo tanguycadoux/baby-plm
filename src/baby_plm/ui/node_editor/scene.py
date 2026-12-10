@@ -4,7 +4,13 @@ from collections.abc import Callable
 from typing import override
 
 from PySide6.QtCore import QByteArray, QMimeData, QPointF, Qt, Signal
-from PySide6.QtGui import QGuiApplication, QKeyEvent, QKeySequence, QTransform
+from PySide6.QtGui import (
+    QGuiApplication,
+    QKeyEvent,
+    QKeySequence,
+    QPixmap,
+    QTransform,
+)
 from PySide6.QtWidgets import (
     QGraphicsItem,
     QGraphicsScene,
@@ -24,6 +30,7 @@ from baby_plm.app import (
     can_ungroup_operation,
     can_ungroup_operations,
     copy_operations,
+    cover_image,
     create_operation,
     cut_operations,
     decode_clipboard,
@@ -42,6 +49,7 @@ from baby_plm.app import (
 )
 from baby_plm.domain import (
     Dependency,
+    ImageRef,
     OperationId,
     OperationTypeId,
     Position,
@@ -61,6 +69,8 @@ from baby_plm.ui.node_editor.operation_item import (
 )
 
 SCENE_EXTENT = 20_000.0
+COVER_PIXMAP_SIZE = 192
+"""Side of the box the cover images are scaled to, for a sharp zoomed-in view."""
 GROUP_SHORTCUT = QKeySequence("Ctrl+G")
 UNGROUP_SHORTCUT = QKeySequence("Ctrl+Shift+G")
 # Standard keys: a key sequence built from one needs a running application.
@@ -121,6 +131,7 @@ class NodeScene(QGraphicsScene):
         self._document: Document | None = None
         self._unsubscribe: Callable[[], None] = lambda: None
         self._items: dict[OperationId, OperationItem] = {}
+        self._covers: dict[ImageRef, QPixmap] = {}
         self._edges: dict[EdgeKey, DependencyEdge] = {}
         self._edge_keys: dict[Dependency, EdgeKey] = {}
         self._press_positions: dict[OperationId, QPointF] = {}
@@ -135,6 +146,7 @@ class NodeScene(QGraphicsScene):
         """Show ``document`` and follow its changes."""
         self._unsubscribe()
         self._clear()
+        self._covers.clear()
         self._document = document
         self._unsubscribe = document.subscribe(self.sync)
         self.sync()
@@ -258,12 +270,35 @@ class NodeScene(QGraphicsScene):
             self.removeItem(old)
         self._place_items(project)
 
+    def _cover_pixmap(
+        self, project: Project, operation_id: OperationId
+    ) -> QPixmap | None:
+        """Picture of the operation's cover image (see ``cover_image``)."""
+        ref = cover_image(project, operation_id)
+        if ref is None or self._document is None:
+            return None
+        if ref not in self._covers:
+            data = self._document.images.get(ref)
+            pixmap = QPixmap()
+            if data is not None and pixmap.loadFromData(data):
+                pixmap = pixmap.scaled(
+                    COVER_PIXMAP_SIZE,
+                    COVER_PIXMAP_SIZE,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+                self._covers[ref] = pixmap
+            else:
+                return None
+        return self._covers[ref]
+
     def _is_frame(self, project: Project, operation_id: OperationId) -> bool:
         return project.is_group(operation_id) and not project.is_collapsed(operation_id)
 
     def _update_item(self, project: Project, operation_id: OperationId) -> None:
         item = self._items[operation_id]
         item.set_operation(project.operations[operation_id])
+        item.set_cover(self._cover_pixmap(project, operation_id))
         if isinstance(item, OperationNode):
             size = None
             if project.is_group(operation_id):
