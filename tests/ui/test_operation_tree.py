@@ -1,6 +1,9 @@
 """Tests for the side panel listing the operations."""
 
 import pytest
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QMenu, QTreeWidgetItem
 from pytestqt.qtbot import QtBot
 
@@ -9,14 +12,28 @@ from baby_plm.app import (
     Document,
     UpdateOperation,
     group_operations,
+    link_operations,
     set_group_collapsed,
 )
-from baby_plm.domain import Operation, OperationId, Position
+from baby_plm.domain import ASSEMBLY, Dependency, Operation, OperationId, Position
 from baby_plm.ui.main_window import MainWindow
 from baby_plm.ui.node_editor import NodeScene
 from baby_plm.ui.operation_tree import LABEL_COLUMN, TYPE_COLUMN, OperationTreeDock
 from baby_plm.ui.prompts import SaveChoice
-from baby_plm.ui.strings import MENU_VIEW
+from baby_plm.ui.strings import (
+    ACTION_COLLAPSE,
+    ACTION_COPY,
+    ACTION_CUT,
+    ACTION_DELETE,
+    ACTION_DISSOLVE,
+    ACTION_DUPLICATE,
+    ACTION_GROUP,
+    ACTION_PASTE,
+    ACTION_UNGROUP,
+    MENU_ARRANGE,
+    MENU_OPERATION_TYPE,
+    MENU_VIEW,
+)
 from tests.ui.test_main_window import FakePrompts
 
 DRILL = Operation("Drill")
@@ -219,3 +236,215 @@ def test_user_selection_is_signaled_but_not_the_followed_one(
 
     dock.select_operations([CUT.id])
     assert signaled[-1] == [CUT.id]
+
+
+def test_selecting_rows_centers_the_node_view_on_them(qtbot: QtBot) -> None:
+    window = MainWindow(prompts=FakePrompts(SaveChoice.DISCARD))
+    qtbot.addWidget(window)
+    window.show()
+    scene = window.node_scene
+    far = scene.create_operation_at(QPointF(3000, 2000)) or pytest.fail()
+    near = scene.create_operation_at(QPointF(0, 0)) or pytest.fail()
+    view = window.node_view
+    view.centerOn(0, 0)
+
+    window.operation_tree.select_operations([far])
+
+    center = view.mapToScene(view.viewport().rect().center())
+    assert abs(center.x() - 3000) < 2
+    assert abs(center.y() - 2000) < 2
+    scene.select_operations([near])  # following the node editor: no move
+    center = view.mapToScene(view.viewport().rect().center())
+    assert abs(center.x() - 3000) < 2
+
+
+# Actions
+
+
+def press(dock: OperationTreeDock, key: QKeySequence.StandardKey | str) -> None:
+    """Trigger the shortcut of the list."""
+    sequence = QKeySequence(key)
+    action = next(a for a in dock.tree.actions() if a.shortcut() == sequence)
+    action.trigger()
+
+
+def menu_action(menu: QMenu, text: str) -> QAction:
+    return next(a for a in menu.actions() if a.text() == text)
+
+
+def test_delete_key_removes_the_selected_rows(
+    dock: OperationTreeDock, document: Document
+) -> None:
+    dock.select_operations([DRILL.id, WELD.id])
+
+    press(dock, QKeySequence.StandardKey.Delete)
+
+    assert DRILL.id not in document.project.operations
+    assert WELD.id not in document.project.operations
+    assert labels(dock) == ["Nouveau groupe", "Paint"]
+    document.undo_stack.undo()
+    assert labels(dock) == ["Drill", "Nouveau groupe", "Paint"]
+
+
+def test_delete_key_works_when_the_list_has_the_focus(qtbot: QtBot) -> None:
+    window = MainWindow(prompts=FakePrompts(SaveChoice.DISCARD))
+    qtbot.addWidget(window)
+    with qtbot.waitActive(window):
+        window.show()
+        window.activateWindow()
+    scene = window.node_scene
+    kept = scene.create_operation_at(QPointF(0, 0))
+    deleted = scene.create_operation_at(QPointF(300, 0)) or pytest.fail()
+    tree = window.operation_tree
+    tree.tree.setFocus()
+    tree.select_operations([deleted])
+
+    QTest.keyClick(tree.tree, Qt.Key.Key_Delete)
+
+    assert list(window.document.project.operations) == [kept]
+
+
+def test_delete_key_removes_a_hidden_operation_not_its_group(
+    dock: OperationTreeDock, document: Document, group: OperationId
+) -> None:
+    set_group_collapsed(document.undo_stack, group, True)
+    dock.select_operations([WELD.id])
+
+    press(dock, QKeySequence.StandardKey.Delete)
+
+    assert WELD.id not in document.project.operations
+    assert document.project.children_of(group) == (CUT.id,)
+
+
+def test_delete_key_keeps_the_selected_arrows(
+    dock: OperationTreeDock, document: Document, scene: NodeScene
+) -> None:
+    link_operations(document.undo_stack, DRILL.id, PAINT.id)
+    scene.edge(Dependency(DRILL.id, PAINT.id)).setSelected(True)
+    dock.select_operations([WELD.id])
+
+    press(dock, QKeySequence.StandardKey.Delete)
+
+    assert document.project.dependencies == (Dependency(DRILL.id, PAINT.id),)
+
+
+def test_group_shortcut_groups_the_selected_rows(
+    dock: OperationTreeDock, document: Document
+) -> None:
+    dock.select_operations([DRILL.id, PAINT.id])
+
+    press(dock, "Ctrl+G")
+
+    selected = dock.selected_operation_ids()
+    assert document.project.children_of(selected[0]) == (DRILL.id, PAINT.id)
+
+
+def test_context_menu_has_the_node_editor_actions(
+    dock: OperationTreeDock, group: OperationId
+) -> None:
+    menu = QMenu()
+    dock.fill_context_menu(menu, group)
+
+    texts = [a.text() for a in menu.actions() if not a.isSeparator()]
+    assert texts == [
+        ACTION_CUT,
+        ACTION_COPY,
+        ACTION_PASTE,
+        ACTION_DUPLICATE,
+        ACTION_GROUP,
+        ACTION_UNGROUP,
+        MENU_OPERATION_TYPE,
+        MENU_ARRANGE,
+        ACTION_COLLAPSE,
+        ACTION_DISSOLVE,
+        ACTION_DELETE,
+    ]
+
+
+def test_context_menu_selects_the_row_outside_the_selection(
+    dock: OperationTreeDock, scene: NodeScene
+) -> None:
+    dock.select_operations([DRILL.id])
+
+    dock.fill_context_menu(QMenu(), PAINT.id)
+
+    assert dock.selected_operation_ids() == [PAINT.id]
+    assert scene.selected_operation_ids() == [PAINT.id]
+
+
+def test_context_menu_keeps_the_selection_containing_the_row(
+    dock: OperationTreeDock,
+) -> None:
+    dock.select_operations([DRILL.id, PAINT.id])
+
+    dock.fill_context_menu(QMenu(), PAINT.id)
+
+    assert dock.selected_operation_ids() == [DRILL.id, PAINT.id]
+
+
+def test_context_menu_ungroups_a_hidden_operation(
+    dock: OperationTreeDock, document: Document, group: OperationId
+) -> None:
+    set_group_collapsed(document.undo_stack, group, True)
+    dock.select_operations([WELD.id])
+    menu = QMenu()
+    dock.fill_context_menu(menu, WELD.id)
+
+    menu_action(menu, ACTION_UNGROUP).trigger()
+
+    assert document.project.parent_of(WELD.id) is None
+    assert document.project.children_of(group) == (CUT.id,)
+
+
+def test_context_menu_sets_the_type_of_the_selected_rows(
+    dock: OperationTreeDock, document: Document
+) -> None:
+    dock.select_operations([DRILL.id, CUT.id])
+    menu = QMenu()
+    dock.fill_context_menu(menu, CUT.id)
+    type_menu = menu_action(menu, MENU_OPERATION_TYPE).menu()
+    assert isinstance(type_menu, QMenu)
+
+    menu_action(type_menu, "Assemblage (ASM)").trigger()
+
+    operations = document.project.operations
+    assert operations[DRILL.id].type_id == ASSEMBLY.id
+    assert operations[CUT.id].type_id == ASSEMBLY.id
+    assert dock.item(CUT.id).text(TYPE_COLUMN) == "ASM"
+
+
+def test_context_menu_dissolves_the_group(
+    dock: OperationTreeDock, document: Document, group: OperationId
+) -> None:
+    menu = QMenu()
+    dock.fill_context_menu(menu, group)
+
+    menu_action(menu, ACTION_DISSOLVE).trigger()
+
+    assert group not in document.project.operations
+    assert dock.selected_operation_ids() == [CUT.id, WELD.id]
+
+
+def test_context_menu_copies_and_pastes_into_the_group(
+    dock: OperationTreeDock, document: Document, group: OperationId
+) -> None:
+    dock.select_operations([DRILL.id])
+    menu = QMenu()
+    dock.fill_context_menu(menu, DRILL.id)
+    menu_action(menu, ACTION_COPY).trigger()
+
+    menu = QMenu()
+    dock.fill_context_menu(menu, group)
+    menu_action(menu, ACTION_PASTE).trigger()
+
+    children = document.project.children_of(group)
+    assert len(children) == 3
+    assert document.project.operations[children[-1]].label == "Drill"
+
+
+def test_operation_at_a_point_of_the_list(dock: OperationTreeDock) -> None:
+    dock.show()
+    row = dock.tree.visualItemRect(dock.item(PAINT.id))
+
+    assert dock.operation_at(row.center()) == PAINT.id
+    assert dock.operation_at(row.bottomLeft() + QPoint(0, 100)) is None

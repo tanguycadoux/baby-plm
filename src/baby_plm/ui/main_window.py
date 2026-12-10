@@ -57,6 +57,9 @@ class MainWindow(QMainWindow):
         self.operation_tree.operations_selected.connect(
             self.operation_details.show_operations
         )
+        self.operation_tree.operations_selected.connect(
+            lambda _: self.node_view.center_on_selection()
+        )
         self.node_scene.operation_activated.connect(self.open_operation_details)
         self._create_actions()
         self._create_menus()

@@ -21,6 +21,7 @@ class NodeView(QGraphicsView):
 
     def __init__(self, scene: NodeScene, parent: QWidget | None = None) -> None:
         super().__init__(scene, parent)
+        self._scene = scene
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
         # Select a group frame only when it is entirely in the rubber band.
@@ -67,6 +68,12 @@ class NodeView(QGraphicsView):
             self.centerOn(items.center())
         elif self.zoom < MIN_ZOOM:
             self.zoom_by(1)
+
+    def center_on_selection(self) -> None:
+        """Center the view on the selected operations, keeping the zoom."""
+        rect = self._scene.selection_rect()
+        if not rect.isEmpty():
+            self.centerOn(rect.center())
 
     # Qt events
 
