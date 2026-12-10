@@ -328,6 +328,30 @@ nodale (une seule entrée d'historique).
   (`app.remove_elements`). Une flèche qui représente plusieurs dépendances
   (vers un groupe replié) les supprime toutes.
 
+### Avertissements de validation
+
+- La validation du graphe (`domain.validate`) signale deux cas : les
+  **boucles de dépendances** (sur le graphe déplié ; la vue nodale refuse
+  de les créer, mais un fichier peut en contenir) et les **opérations
+  isolées**, reliées à aucune autre (ni elles, ni un ancêtre, ni un
+  descendant), dans un projet de plus d'une opération.
+- `app.validation_warnings` met ces avertissements en forme pour les vues,
+  sans Qt : type d'avertissement et opérations concernées (identifiant,
+  préfixe du type, libellé), boucles d'abord.
+- Dans la **vue nodale**, un élément concerné est entouré en **orange** (le
+  contour de sélection, bleu, reste prioritaire), avec le texte des
+  avertissements en info-bulle. Un groupe replié porte les avertissements
+  des opérations qu'il cache ; le cadre d'un groupe déplié, seulement les
+  siens.
+- Le panneau **Avertissements** (à gauche, sous la liste des opérations,
+  masquable depuis le menu Affichage) les liste, avec leur nombre dans son
+  titre (« Aucun avertissement » sinon). Un clic (ou Entrée) sur un
+  avertissement sélectionne ses opérations dans la vue nodale et la liste,
+  les affiche dans la fiche et fait défiler la vue jusqu'à elles ; une
+  opération cachée sélectionne le groupe replié qui la représente.
+- Les avertissements sont recalculés après chaque modification (annuler /
+  rétablir compris). Ils n'empêchent rien : ce sont des indications.
+
 ### Copier, couper, coller, dupliquer
 
 - **Copier** (Ctrl+C), **Couper** (Ctrl+X), **Coller** (Ctrl+V) et
