@@ -103,7 +103,7 @@ def test_project_data_is_readable_json(path: Path, project: Project) -> None:
     with zipfile.ZipFile(path) as archive:
         text = archive.read("project.json").decode("utf-8")
 
-    assert text.startswith('{\n  "format_version": 2,\n')
+    assert text.startswith('{\n  "format_version": 3,\n')
     assert text.endswith("}\n")
     assert json.loads(text) == project_to_dict(project)
 
@@ -361,7 +361,7 @@ def test_v1_file_is_opened(path: Path) -> None:
     assert loaded.images == {CUT_IMAGE: IMAGES[CUT_IMAGE]}
 
 
-def test_v1_file_is_saved_as_v2(path: Path) -> None:
+def test_v1_file_is_saved_in_the_current_version(path: Path) -> None:
     write_archive(
         path,
         {
@@ -375,7 +375,7 @@ def test_v1_file_is_saved_as_v2(path: Path) -> None:
 
     with zipfile.ZipFile(path) as archive:
         data = json.loads(archive.read("project.json"))
-    assert data["format_version"] == 2
+    assert data["format_version"] == FORMAT_VERSION
 
 
 def test_malformed_v1_file_is_rejected(path: Path) -> None:

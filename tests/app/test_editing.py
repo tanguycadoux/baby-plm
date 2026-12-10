@@ -35,9 +35,17 @@ CUT, WELD, PAINT = Operation("Cut"), Operation("Weld"), Operation("Paint")
 
 @pytest.fixture
 def stack() -> UndoStack:
+    """Cut, Weld and Paint, not linked: groups only hold linked siblings."""
     stack = UndoStack(Project("Frame"))
     for index, operation in enumerate((CUT, WELD, PAINT)):
         stack.push(AddOperation(operation, Position(index * 100, 0)))
+    stack.set_clean()
+    return stack
+
+
+@pytest.fixture
+def linked(stack: UndoStack) -> UndoStack:
+    """Cut -> Weld -> Paint."""
     stack.push(AddDependency(Dependency(CUT.id, WELD.id)))
     stack.push(AddDependency(Dependency(WELD.id, PAINT.id)))
     stack.set_clean()
@@ -52,7 +60,8 @@ def test_create_operation(stack: UndoStack) -> None:
     assert stack.undo_text == "Ajouter l'opération"
 
 
-def test_remove_one_operation(stack: UndoStack) -> None:
+def test_remove_one_operation(linked: UndoStack) -> None:
+    stack = linked
     remove_operations(stack, [WELD.id])
 
     assert WELD.id not in stack.project.operations
@@ -135,6 +144,39 @@ def test_group_operations(stack: UndoStack) -> None:
     assert snapshot(project) == after
 
 
+def test_group_keeps_links_between_grouped_operations(linked: UndoStack) -> None:
+    stack = linked
+    before = snapshot(stack.project)
+
+    group = group_operations(stack, [CUT.id, WELD.id, PAINT.id])
+
+    assert stack.project.dependencies == before.dependencies
+    assert stack.project.children_of(group.id) == (CUT.id, WELD.id, PAINT.id)
+    stack.undo()
+    assert snapshot(stack.project) == before
+
+
+def test_group_refuses_operations_linked_to_the_outside(linked: UndoStack) -> None:
+    stack = linked
+
+    assert not can_group_operations(stack.project, [CUT.id, WELD.id])
+    with pytest.raises(GroupingError):
+        group_operations(stack, [CUT.id, WELD.id])
+    assert stack.is_clean
+
+
+def test_ungroup_refuses_operations_linked_inside(linked: UndoStack) -> None:
+    stack = linked
+    group_operations(stack, [CUT.id, WELD.id, PAINT.id])
+    stack.set_clean()
+
+    assert not can_ungroup_operations(stack.project, [WELD.id])
+    with pytest.raises(GroupingError):
+        ungroup_operations(stack, [WELD.id])
+    assert can_ungroup_operations(stack.project, [CUT.id, WELD.id, PAINT.id])
+    assert stack.is_clean
+
+
 def test_group_takes_the_place_of_the_first_operation(stack: UndoStack) -> None:
     stack.push(AddOperation(Operation("Drill"), Position(150, -20)))
     drill_id = list(stack.project.operations)[-1]
@@ -200,7 +242,7 @@ def make_group(stack: UndoStack, *children: OperationId) -> OperationId:
 
 
 def test_ungroup_lifts_children_and_transfers_dependencies() -> None:
-    """Cut -> [A -> B, C] -> Paint, with Cut -> A already there."""
+    """Cut -> [A -> B, C] -> Paint."""
     a, b, c = Operation("A"), Operation("B"), Operation("C")
     project = Project("Frame")
     for operation in (CUT, a, b, c, PAINT):
@@ -211,7 +253,6 @@ def test_ungroup_lifts_children_and_transfers_dependencies() -> None:
         (CUT.id, group_id),
         (a.id, b.id),
         (group_id, PAINT.id),
-        (CUT.id, a.id),
     ]:
         project.add_dependency(Dependency(upstream, downstream))
     before = snapshot(project)
@@ -250,8 +291,8 @@ def test_ungroup_nested_group_lifts_children_one_level(stack: UndoStack) -> None
     assert snapshot(stack.project) == before
 
 
-def test_ungroup_projects_nested_dependencies_on_children() -> None:
-    """Group G holds Sub (containing A) and B, with A -> B: only Sub is a source."""
+def test_ungroup_keeps_the_content_of_subgroups() -> None:
+    """Group G holds Sub (containing A) and B, with Sub -> B: only Sub is a source."""
     a, b, sub, pred = Operation("A"), Operation("B"), Operation("Sub"), Operation("P")
     project = Project("Frame")
     for operation in (pred, sub, a, b):
@@ -259,13 +300,13 @@ def test_ungroup_projects_nested_dependencies_on_children() -> None:
     stack = UndoStack(project)
     group_id = make_group(stack, sub.id, b.id)
     project.set_parent(a.id, sub.id)
-    project.add_dependency(Dependency(a.id, b.id))
+    project.add_dependency(Dependency(sub.id, b.id))
     project.add_dependency(Dependency(pred.id, group_id))
 
     ungroup_operation(stack, group_id)
 
     assert project.dependencies == (
-        Dependency(a.id, b.id),
+        Dependency(sub.id, b.id),
         Dependency(pred.id, sub.id),
     )
     assert project.parent_of(a.id) == sub.id

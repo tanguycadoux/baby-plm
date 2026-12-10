@@ -196,6 +196,11 @@ class LinkPreview(ArrowItem):
         """Item the drag started from."""
         return self.port.owner
 
+    @property
+    def message(self) -> str:
+        """Reason shown next to the mouse, empty if none."""
+        return self._label.text()
+
     def set_state(self, valid: bool | None, message: str) -> None:
         """Color for no target (None), a valid or an invalid one, and a message."""
         if valid is None:

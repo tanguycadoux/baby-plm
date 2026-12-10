@@ -47,6 +47,7 @@ from baby_plm.app import (
     duplicate_operations,
     encode_clipboard,
     group_operations,
+    groups_to_link_instead,
     link_operations,
     link_refusal,
     make_group,
@@ -720,8 +721,15 @@ class NodeScene(QGraphicsScene):
             )
             self._link.follow(target.port(opposite).scenePos(), position)
         else:
-            self._link.set_state(False, strings.link_refusal(refusal))
+            project = self._document.project
+            groups = groups_to_link_instead(project, upstream, downstream)
+            labels = [project.get_operation(g).label for g in groups]
+            self._link.set_state(False, strings.link_refusal(refusal, labels))
             self._link.follow(position, position)
+
+    def link_message(self) -> str:
+        """Reason shown while dragging a link to a refused target, else empty."""
+        return "" if self._link is None else self._link.message
 
     def end_link(self, position: QPointF) -> Dependency | None:
         """Drop the dragged arrow at ``position``: link to the target if allowed.
