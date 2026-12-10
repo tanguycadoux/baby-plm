@@ -27,11 +27,13 @@ from baby_plm.app import (
     Box,
     Distribution,
     Document,
+    LayoutMetrics,
     Offset,
     add_to_group,
     add_to_group_refusal,
     alignment_offsets,
     arrange_operations,
+    automatic_layout,
     can_group_operations,
     can_ungroup_operation,
     can_ungroup_operations,
@@ -47,10 +49,12 @@ from baby_plm.app import (
     link_operations,
     link_refusal,
     move_operations,
+    organize,
     outermost_operations,
     paste_operations,
     remove_elements,
     set_group_collapsed,
+    set_layout_mode,
     set_operations_type,
     ungroup_operation,
     ungroup_operations,
@@ -59,6 +63,7 @@ from baby_plm.app import (
 from baby_plm.domain import (
     Dependency,
     ImageRef,
+    LayoutMode,
     OperationId,
     OperationTypeId,
     Position,
@@ -91,6 +96,16 @@ MIN_ALIGNED = 2
 MIN_DISTRIBUTED = 3
 CLIPBOARD_MIME_TYPE = "application/x-baby-plm-operations"
 """Clipboard format of copied operations: the content of a project file."""
+
+LAYOUT_METRICS = LayoutMetrics(
+    node_width=style.NODE_WIDTH,
+    node_height=style.NODE_HEIGHT,
+    frame_padding=style.FRAME_PADDING,
+    frame_title_height=style.FRAME_TITLE_HEIGHT,
+    column_gap=style.LAYOUT_COLUMN_GAP,
+    row_gap=style.LAYOUT_ROW_GAP,
+)
+"""Sizes of the items, for the automatic layout."""
 
 EdgeKey = tuple[OperationId, OperationId]
 
@@ -155,6 +170,8 @@ class NodeScene(QGraphicsScene):
         self._drop_target: OperationItem | None = None
         self._drop_group: OperationId | None = None
         self._drop_label: QGraphicsSimpleTextItem | None = None
+        self._automatic: dict[OperationId, Position] = {}
+        """Positions computed in automatic layout (empty in manual layout)."""
 
     def set_document(self, document: Document) -> None:
         """Show ``document`` and follow its changes."""
@@ -346,6 +363,10 @@ class NodeScene(QGraphicsScene):
     def _update_item(self, project: Project, operation_id: OperationId) -> None:
         item = self._items[operation_id]
         item.set_operation(project.operations[operation_id])
+        item.setFlag(
+            QGraphicsItem.GraphicsItemFlag.ItemIsMovable,
+            project.layout_mode is LayoutMode.MANUAL,
+        )
         item.set_cover(self._cover_pixmap(project, operation_id))
         if isinstance(item, OperationNode):
             size = None
@@ -358,15 +379,22 @@ class NodeScene(QGraphicsScene):
             _set_parent(item, parent)
 
     def _place_items(self, project: Project) -> None:
-        """Put frames at the origin, nodes at their positions, then fit frames."""
+        """Put frames at the origin, nodes at their positions, then fit frames.
+
+        In automatic layout, the positions are computed from the project
+        rather than read from it.
+        """
+        self._automatic = {}
+        if project.layout_mode is LayoutMode.AUTOMATIC:
+            self._automatic = self.automatic_positions()
         frames = [i for i in self._items.values() if isinstance(i, GroupFrame)]
         for frame in frames:
             frame.setPos(0, 0)
-        for index, operation_id in enumerate(project.operations):
+        for operation_id in project.operations:
             item = self._items.get(operation_id)
             if isinstance(item, OperationNode):
                 # Frames are at the origin: item and scene coordinates agree.
-                position = _position(project, operation_id, index)
+                position = self._position_of(operation_id)
                 item.setPos(position.x, position.y)
         frames.sort(key=lambda f: -len(project.ancestors_of(f.operation_id)))
         for frame in frames:  # innermost first
@@ -434,7 +462,11 @@ class NodeScene(QGraphicsScene):
         super().mousePressEvent(event)
         self.begin_moves()
         grabber = self.mouseGrabberItem()
-        if isinstance(grabber, OperationItem) and grabber.isSelected():
+        if (
+            isinstance(grabber, OperationItem)
+            and grabber.isSelected()
+            and self.is_manual_layout
+        ):
             self._grabbed = grabber
 
     @override
@@ -592,10 +624,23 @@ class NodeScene(QGraphicsScene):
         return "" if self._drop_label is None else self._drop_label.text()
 
     def _position_of(self, operation_id: OperationId) -> Position:
+        """Position the operation is shown at (or would be, if it is hidden)."""
+        automatic = self._automatic.get(operation_id)
+        if automatic is not None:
+            return automatic
         assert self._document is not None
         project = self._document.project
         index = list(project.operations).index(operation_id)
         return _position(project, operation_id, index)
+
+    def _stored_positions(self) -> dict[OperationId, Position]:
+        """Stored position of every operation, or its place on the default grid."""
+        assert self._document is not None
+        project = self._document.project
+        return {
+            operation_id: _position(project, operation_id, index)
+            for index, operation_id in enumerate(project.operations)
+        }
 
     # Links
 
@@ -833,12 +878,15 @@ class NodeScene(QGraphicsScene):
     # Alignment
 
     def can_align_selection(self) -> bool:
-        """Whether at least two items are selected (outermost ones only)."""
-        return len(self._arranged_boxes()) >= MIN_ALIGNED
+        """Whether at least two items are selected (outermost ones only).
+
+        Nodes are placed by hand only in manual layout.
+        """
+        return self.is_manual_layout and len(self._arranged_boxes()) >= MIN_ALIGNED
 
     def can_distribute_selection(self) -> bool:
         """Whether at least three items are selected (outermost ones only)."""
-        return len(self._arranged_boxes()) >= MIN_DISTRIBUTED
+        return self.is_manual_layout and len(self._arranged_boxes()) >= MIN_DISTRIBUTED
 
     def align_selection(self, alignment: Alignment) -> None:
         """Line the selected items up, as one history entry."""
@@ -882,7 +930,16 @@ class NodeScene(QGraphicsScene):
         return arrange
 
     def fill_arrange_menu(self, menu: QMenu) -> None:
-        """Fill ``menu`` with the alignment and distribution actions."""
+        """Fill ``menu`` with the layout mode, alignment and distribution actions."""
+        automatic = menu.addAction(strings.ACTION_AUTOMATIC_LAYOUT)
+        automatic.setCheckable(True)
+        automatic.setChecked(not self.is_manual_layout)
+        automatic.setEnabled(self._document is not None)
+        automatic.toggled.connect(self.set_automatic_layout)
+        organize_action = menu.addAction(strings.ACTION_ORGANIZE)
+        organize_action.setEnabled(self.can_organize())
+        organize_action.triggered.connect(self.organize)
+        menu.addSeparator()
         can_align = self.can_align_selection()
         for alignment in Alignment:
             action = menu.addAction(alignment.text)
@@ -898,6 +955,51 @@ class NodeScene(QGraphicsScene):
             action.triggered.connect(
                 lambda _=False, d=distribution: self.distribute_selection(d)
             )
+
+    # Automatic layout
+
+    @property
+    def is_manual_layout(self) -> bool:
+        """Whether the nodes are placed by hand (else they are laid out)."""
+        return (
+            self._document is None
+            or self._document.project.layout_mode is LayoutMode.MANUAL
+        )
+
+    def automatic_positions(self) -> dict[OperationId, Position]:
+        """Positions of the operations in the automatic layout."""
+        if self._document is None:
+            return {}
+        return automatic_layout(
+            self._document.project, LAYOUT_METRICS, self._stored_positions()
+        )
+
+    def set_automatic_layout(self, automatic: bool) -> None:
+        """Switch between automatic and manual layout, as one history entry.
+
+        Leaving the automatic layout keeps the positions it computed, as
+        the starting point of the manual layout.
+        """
+        if self._document is None:
+            return
+        stack = self._document.undo_stack
+        if automatic:
+            set_layout_mode(stack, LayoutMode.AUTOMATIC)
+        else:
+            set_layout_mode(stack, LayoutMode.MANUAL, self.automatic_positions())
+
+    def can_organize(self) -> bool:
+        """Whether « Organiser » applies: manual layout, with operations."""
+        return (
+            self._document is not None
+            and self.is_manual_layout
+            and bool(self._document.project.operations)
+        )
+
+    def organize(self) -> None:
+        """Apply the automatic layout once, as one history entry."""
+        if self._document is not None and self.can_organize():
+            organize(self._document.undo_stack, self.automatic_positions())
 
     # Clipboard
 
@@ -919,11 +1021,7 @@ class NodeScene(QGraphicsScene):
         """
         if self._document is None:
             return False
-        project = self._document.project
-        shown = {
-            operation_id: _position(project, operation_id, index)
-            for index, operation_id in enumerate(project.operations)
-        }
+        shown = {o: self._position_of(o) for o in self._document.project.operations}
         content = copy_operations(self._document, operation_ids, shown)
         if content is None:
             return False
