@@ -1,5 +1,14 @@
 """Use cases: commands, undo/redo and state of the open document."""
 
+from baby_plm.app.arrangement import (
+    Alignment,
+    Box,
+    Distribution,
+    Offset,
+    alignment_offsets,
+    arrange_operations,
+    distribution_offsets,
+)
 from baby_plm.app.clipboard import (
     ClipboardContent,
     copy_operations,
@@ -91,8 +100,11 @@ __all__ = [
     "AddOperationType",
     "AddToGroupRefusal",
     "AddToGroupRefusedError",
+    "Alignment",
+    "Box",
     "ClipboardContent",
     "Command",
+    "Distribution",
     "Document",
     "GroupingError",
     "ImageFormat",
@@ -102,6 +114,7 @@ __all__ = [
     "Listener",
     "MacroCommand",
     "MoveOperation",
+    "Offset",
     "OperationDetails",
     "OperationTreeNode",
     "RemoveDependency",
@@ -119,6 +132,8 @@ __all__ = [
     "add_operation_type",
     "add_to_group",
     "add_to_group_refusal",
+    "alignment_offsets",
+    "arrange_operations",
     "can_group_operations",
     "can_ungroup_operation",
     "can_ungroup_operations",
@@ -126,6 +141,7 @@ __all__ = [
     "create_operation",
     "cut_operations",
     "decode_clipboard",
+    "distribution_offsets",
     "duplicate_operations",
     "encode_clipboard",
     "group_operations",
