@@ -43,6 +43,13 @@ FRAME_FILL = QColor(47, 111, 222, 18)
 FRAME_TITLE_FILL = QColor(47, 111, 222, 36)
 FRAME_BORDER = QColor("#8c9bb0")
 
+COVER_MARGIN = 8.0
+NODE_COVER_SIZE = NODE_HEIGHT - 2 * COVER_MARGIN
+"""Side of the square where a node shows the first image of its operation."""
+FRAME_COVER_SIZE = FRAME_TITLE_HEIGHT - 8.0
+COVER_BORDER = QColor("#c3cad4")
+COVER_BACKGROUND = QColor("#eef0f3")
+
 TOGGLE_SIZE = 16.0
 TOGGLE_MARGIN = 6.0
 BADGE_FILL = QColor("#e3eaf7")

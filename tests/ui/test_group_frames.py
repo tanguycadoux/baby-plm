@@ -10,11 +10,15 @@ from baby_plm.app import (
     AddDependency,
     AddOperation,
     Document,
+    add_operation_images,
     group_operations,
+    move_operation_image,
+    remove_operation_images,
     set_group_collapsed,
 )
 from baby_plm.domain import Dependency, Operation, OperationId, Position
 from baby_plm.ui.node_editor import NodeScene, NodeView, style
+from tests.app.test_operation_images import png
 from tests.ui.test_node_editor import send_mouse
 
 DRILL = Operation("Drill")
@@ -454,3 +458,44 @@ def test_dissolve_group_selects_its_children(
 
     document.undo_stack.undo()
     assert scene.node(CUT.id).parentItem() is scene.frame(group)
+
+
+# Cover images
+
+
+def test_nodes_show_their_first_image(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    assert scene.node(DRILL.id).cover is None
+
+    first, second = add_operation_images(document, DRILL.id, [png(1), png(2)])
+    cover = scene.node(DRILL.id).cover
+    assert cover is not None and not cover.isNull()
+
+    move_operation_image(document, DRILL.id, second, 0)
+    reordered = scene.node(DRILL.id).cover
+    assert reordered is not None
+    assert reordered.cacheKey() != cover.cacheKey()
+
+    remove_operation_images(document, DRILL.id, [first, second])
+    assert scene.node(DRILL.id).cover is None
+
+
+def test_group_frame_and_collapsed_node_show_a_cover(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    assert scene.frame(group).cover is None
+
+    add_operation_images(document, WELD.id, [png(3)])  # no image of its own
+    assert scene.frame(group).cover is not None
+
+    set_group_collapsed(document.undo_stack, group, True)
+    assert scene.node(group).cover is not None
+
+    add_operation_images(document, group, [png(4)])
+    own = scene.node(group).cover
+    assert own is not None
+    document.undo_stack.undo()
+    inherited = scene.node(group).cover
+    assert inherited is not None
+    assert inherited.cacheKey() != own.cacheKey()

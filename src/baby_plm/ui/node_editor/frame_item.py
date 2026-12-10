@@ -41,6 +41,17 @@ class GroupFrame(OperationItem):
         rect = self._rect
         return QRectF(rect.left(), rect.top(), rect.width(), style.FRAME_TITLE_HEIGHT)
 
+    def cover_rect(self) -> QRectF:
+        """Square showing the first image, at the left of the title bar."""
+        size = style.FRAME_COVER_SIZE
+        title = self.title_rect()
+        return QRectF(
+            title.left() + style.NODE_PADDING / 2,
+            title.top() + (title.height() - size) / 2,
+            size,
+            size,
+        )
+
     def toggle_rect(self) -> QRectF:
         return toggle_rect(self._rect.topRight())
 
@@ -83,6 +94,7 @@ class GroupFrame(OperationItem):
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(outline)
+        self.paint_cover(painter, self.cover_rect())
         self._paint_title(painter)
         self.paint_toggle(painter, self.toggle_rect(), collapsed=False)
 
@@ -90,9 +102,10 @@ class GroupFrame(OperationItem):
         font = QFont(painter.font())
         font.setBold(True)
         padding = style.NODE_PADDING
-        text_rect = self.title_rect().adjusted(
-            padding, 0, -padding - style.TOGGLE_SIZE, 0
-        )
+        left = padding
+        if self.cover is not None:
+            left = self.cover_rect().right() - self.title_rect().left() + padding / 2
+        text_rect = self.title_rect().adjusted(left, 0, -padding - style.TOGGLE_SIZE, 0)
         label = QFontMetricsF(font).elidedText(
             self._operation.label, Qt.TextElideMode.ElideRight, text_rect.width()
         )

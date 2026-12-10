@@ -13,6 +13,8 @@ from baby_plm.app import (
     InvalidImageError,
     add_operation_image,
     add_operation_images,
+    cover_image,
+    group_operations,
     image_format,
     image_ref,
     is_supported_image,
@@ -43,6 +45,7 @@ def png(seed: int = 0) -> bytes:
 
 
 CUT = Operation("Cut")
+OTHER = Operation("Other")
 
 
 @pytest.fixture
@@ -222,6 +225,28 @@ def test_move_image(document: Document) -> None:
     changes = count_changes(document)
     move_operation_image(document, CUT.id, c, 2)
     assert changes == []
+
+
+def test_cover_image_is_the_first_one(document: Document) -> None:
+    assert cover_image(document.project, CUT.id) is None
+
+    a, b = add_operation_images(document, CUT.id, [png(1), png(2)])
+    assert cover_image(document.project, CUT.id) == a
+
+    move_operation_image(document, CUT.id, b, 0)
+    assert cover_image(document.project, CUT.id) == b
+
+
+def test_cover_image_of_a_group(document: Document) -> None:
+    document.undo_stack.push(AddOperation(OTHER))
+    group = group_operations(document.undo_stack, [CUT.id, OTHER.id]).id
+    assert cover_image(document.project, group) is None
+
+    (inner,) = add_operation_images(document, OTHER.id, [png(7)])
+    assert cover_image(document.project, group) == inner
+
+    (own,) = add_operation_images(document, group, [png(8)])
+    assert cover_image(document.project, group) == own
 
 
 # Saving

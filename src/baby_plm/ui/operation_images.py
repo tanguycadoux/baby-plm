@@ -8,6 +8,7 @@ from PySide6.QtCore import (
     QByteArray,
     QIODevice,
     QMimeData,
+    QPoint,
     QSize,
     Qt,
     QUrl,
@@ -17,6 +18,7 @@ from PySide6.QtGui import (
     QAction,
     QClipboard,
     QContextMenuEvent,
+    QDrag,
     QDragEnterEvent,
     QDragMoveEvent,
     QDropEvent,
@@ -75,12 +77,18 @@ LIST_STYLE = (
     "QListView::item:selected { background: palette(highlight); }"
 )
 REF_ROLE = Qt.ItemDataRole.UserRole
+REORDER_MIME_TYPE = "application/x-baby-plm-image-ref"
 
 
 class ImageList(QListWidget):
-    """Thumbnails of the images, where images and image files can be dropped."""
+    """Thumbnails of the images, where images and image files can be dropped.
+
+    A thumbnail dragged onto another one takes its place (``reordered``);
+    dropped on the empty area, it goes last.
+    """
 
     mime_dropped = Signal(QMimeData)
+    reordered = Signal(str, int)  # ImageRef, new index
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -95,7 +103,8 @@ class ImageList(QListWidget):
         self.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
         self.setAcceptDrops(True)
         self.viewport().setAcceptDrops(True)
-        self.setDragDropMode(QListWidget.DragDropMode.DropOnly)
+        self.setDragDropMode(QListWidget.DragDropMode.DragDrop)
+        self.setDragEnabled(True)
         self.setMinimumHeight(LIST_HEIGHT)
 
     def selected_refs(self) -> list[ImageRef]:
@@ -106,23 +115,49 @@ class ImageList(QListWidget):
             if self.item(row).isSelected()
         ]
 
+    def target_row(self, position: QPoint) -> int:
+        """Row where a thumbnail dropped at ``position`` (viewport) is placed."""
+        item = self.itemAt(position)
+        return self.row(item) if item is not None else max(0, self.count() - 1)
+
+    @override
+    def startDrag(self, supportedActions: Qt.DropAction) -> None:
+        item = self.currentItem()
+        if item is None:
+            return
+        mime = QMimeData()
+        mime.setData(REORDER_MIME_TYPE, QByteArray(str(item.data(REF_ROLE)).encode()))
+        drag = QDrag(self)
+        drag.setMimeData(mime)
+        drag.setPixmap(item.icon().pixmap(_thumbnail_size()))
+        drag.exec(Qt.DropAction.MoveAction)
+
     @override
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
-        if _may_be_dropped(event.mimeData()):
+        if event.mimeData().hasFormat(REORDER_MIME_TYPE) or _may_be_dropped(
+            event.mimeData()
+        ):
             event.acceptProposedAction()
         else:
             event.ignore()
 
     @override
     def dragMoveEvent(self, event: QDragMoveEvent) -> None:
-        if _may_be_dropped(event.mimeData()):
+        if event.mimeData().hasFormat(REORDER_MIME_TYPE) or _may_be_dropped(
+            event.mimeData()
+        ):
             event.acceptProposedAction()
         else:
             event.ignore()
 
     @override
     def dropEvent(self, event: QDropEvent) -> None:
-        if _may_be_dropped(event.mimeData()):
+        mime = event.mimeData()
+        if mime.hasFormat(REORDER_MIME_TYPE):
+            event.acceptProposedAction()
+            ref = bytes(mime.data(REORDER_MIME_TYPE).data()).decode()
+            self.reordered.emit(ref, self.target_row(event.position().toPoint()))
+        elif _may_be_dropped(event.mimeData()):
             event.acceptProposedAction()
             self.mime_dropped.emit(event.mimeData())
         else:
@@ -163,6 +198,7 @@ class OperationImagesWidget(QWidget):
         self.list.itemActivated.connect(self._open_item)
         self.list.itemSelectionChanged.connect(self._refresh_buttons)
         self.list.mime_dropped.connect(self._add_from_drop)
+        self.list.reordered.connect(self._move_to)
         self.add_button = self._button(strings.IMAGE_ADD, strings.IMAGE_ADD_TOOLTIP)
         self.add_button.clicked.connect(self.add_from_files)
         self.paste_button = self._button(
@@ -305,6 +341,15 @@ class OperationImagesWidget(QWidget):
             return
         index = self._refs.index(refs[0]) + offset
         move_operation_image(self._document, self._operation_id, refs[0], index)
+
+    def _move_to(self, ref: str, index: int) -> None:
+        image = ImageRef(ref)
+        if (
+            self._document is not None
+            and self._operation_id is not None
+            and image in self._refs
+        ):
+            move_operation_image(self._document, self._operation_id, image, index)
 
     def _open_item(self, item: QListWidgetItem) -> None:
         self.open_image(item.data(REF_ROLE))
