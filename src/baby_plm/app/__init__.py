@@ -37,6 +37,7 @@ from baby_plm.app.commands import (
     SetCollapsed,
     SetLayoutMode,
     SetParent,
+    SetParents,
     UpdateOperation,
     UpdateOperationType,
 )
@@ -65,6 +66,7 @@ from baby_plm.app.editing import (
 from baby_plm.app.linking import (
     LinkRefusal,
     LinkRefusedError,
+    groups_to_link_instead,
     link_operations,
     link_refusal,
 )
@@ -142,6 +144,7 @@ __all__ = [
     "SetCollapsed",
     "SetLayoutMode",
     "SetParent",
+    "SetParents",
     "UndoStack",
     "UndoStackError",
     "UpdateOperation",
@@ -170,6 +173,7 @@ __all__ = [
     "duplicate_operations",
     "encode_clipboard",
     "group_operations",
+    "groups_to_link_instead",
     "image_format",
     "image_ref",
     "is_supported_image",

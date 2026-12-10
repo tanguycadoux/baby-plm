@@ -112,29 +112,48 @@ nodale (une seule entrée d'historique).
 - Une opération peut être le **groupe parent** d'autres opérations : un groupe
   est une opération à part entière (type, libellé, image, description…) qui en
   contient d'autres. Les groupes s'imbriquent sans limite de profondeur.
+- Un groupe est une **sous-gamme indépendante** : une dépendance ne relie
+  que deux opérations **sœurs** (même groupe parent, ou toutes deux au
+  premier niveau). Pour atteindre le contenu d'un groupe, on relie le groupe
+  lui-même : tout ce qui entre dans un groupe ou en sort passe par ses
+  **ports** (un seul port d'entrée et un seul port de sortie par groupe).
+  - **Port d'entrée** : un enfant sans prédécesseur parmi ses sœurs commence
+    quand le groupe commence, c'est-à-dire après tous les prédécesseurs du
+    groupe.
+  - **Port de sortie** : le groupe est terminé quand ses enfants sans
+    successeur parmi leurs sœurs sont terminés ; ses successeurs attendent ce
+    moment.
+  - Ces liaisons entre les ports et les enfants sont **déduites** du graphe,
+    jamais enregistrées.
+  - Le domaine refuse une dépendance entre deux opérations qui ne sont pas
+    sœurs (`NonSiblingDependencyError`), et un changement de parent qui
+    en laisserait une. `Project.set_parents` déplace plusieurs opérations
+    d'un coup, pour que des sœurs reliées changent de groupe ensemble : les
+    règles sont vérifiées sur l'état final.
+  - Une liaison entre niveaux différents (fichier ancien, opération qui
+    change de groupe) se **remonte** au niveau où ses extrémités sont sœurs :
+    elle relie alors leurs ancêtres respectifs à ce niveau, juste sous leur
+    plus proche ancêtre commun (`domain.lift_link`, `lift_links` sans
+    doublon, `lift_dependencies` pour un projet). Une liaison entre une
+    opération et l'un de ses ancêtres ne se remonte pas.
+  - Des liaisons croisées entre sous-groupes (A1 → B1 et B2 → A2) sont donc
+    impossibles : remontées, elles forment le cycle A → B → A.
+  - On perd un peu de précision : si une pièce venue de l'extérieur n'est
+    utile qu'à la troisième opération d'un groupe, tout le groupe l'attend.
+    Pour garder cette précision, on place l'arrivée de la pièce dans le
+    groupe ou on découpe le groupe.
 - **Durée d'un groupe** : saisie, ou calculée automatiquement à partir de son
-  contenu (chemin le plus long de ses dépendances). Le calcul
-  (`scheduling.group_duration`) porte sur les **blocs** du groupe : ses
-  descendants, où chaque sous-groupe en mode calculé est remplacé par son
-  propre contenu, récursivement. Un sous-groupe en mode saisi, ou une
-  opération sans enfant, reste un bloc unique avec sa durée saisie (zéro si
-  elle est absente).
-  - Une dépendance dont une extrémité se trouve dans un sous-groupe en mode
-    saisi compte pour ce bloc. Une dépendance vers ou depuis un sous-groupe
-    en mode calculé vaut pour tous ses blocs.
-  - Les dépendances qui sortent du groupe sont ignorées, comme celles dont les
-    deux extrémités tombent dans le même bloc.
-  - Des liaisons croisées entre deux sous-groupes calculés (A1 → B1 et
-    B2 → A2) restent donc planifiables. Si ces sous-groupes sont en mode
-    saisi, elles forment un cycle entre blocs, qui lève
-    `DependencyCycleError`.
+  contenu (`scheduling.group_duration`) : le plus long chemin entre ses
+  enfants, chacun avec sa durée retenue. Les dépendances du groupe lui-même
+  n'en font pas partie.
   - `scheduling.effective_duration` donne la durée retenue pour une
-    opération : calculée pour un groupe en mode calculé, saisie sinon.
-- Les **dépendances** peuvent relier des opérations de niveaux différents. Une
-  dépendance vers ou depuis un groupe vaut pour tout son contenu. Une
-  dépendance entre un groupe et l'un de ses descendants est interdite.
-- La **détection des cycles** se fait sur le graphe déplié : une dépendance
-  vers un groupe compte comme une dépendance vers chacun de ses descendants.
+    opération : calculée pour un groupe en mode calculé (récursivement pour
+    les sous-groupes), saisie sinon (zéro si elle est absente).
+  - Un cycle entre les enfants (à n'importe quelle profondeur d'une durée
+    calculée) lève `DependencyCycleError`.
+- La **détection des cycles** se fait niveau par niveau, directement sur les
+  dépendances : comme elles ne relient que des sœurs, c'est équivalent au
+  graphe déplié.
 - Grouper (Ctrl+G) crée un groupe autour des opérations sélectionnées, qui
   doivent avoir le même parent (celles qui sont contenues dans une autre
   opération sélectionnée sont ignorées : elles suivent leur groupe).
@@ -145,13 +164,17 @@ nodale (une seule entrée d'historique).
   ensuite), libellé « Nouveau groupe »,
   qui prend la place des opérations groupées : il est placé dans leur parent,
   au rang de la première d'entre elles dans l'ordre des opérations, et
-  positionné au coin supérieur gauche de leurs positions. Les dépendances ne
-  changent pas.
+  positionné au coin supérieur gauche de leurs positions. Les dépendances
+  entre opérations groupées restent à l'intérieur. Pour l'instant, des
+  opérations reliées à une opération laissée dehors ne peuvent pas être
+  groupées (la remontée de leurs liaisons au groupe viendra avec #90).
 - **Dégrouper** (« Sortir du groupe ») agit sur des opérations d'un même
   groupe, avec la même règle d'imbrication que Grouper. Elles remontent d'un
   niveau, dans le parent du groupe, et se placent juste après lui dans
-  l'ordre des opérations, en gardant leur ordre. Les dépendances ne changent
-  pas. Le groupe garde ses autres enfants ; s'il n'en a plus, il reste une
+  l'ordre des opérations, en gardant leur ordre. Les dépendances entre
+  opérations sorties ensemble sont gardées ; pour l'instant, une opération
+  reliée à une sœur qui reste dans le groupe ne peut pas sortir (#90). Le
+  groupe garde ses autres enfants ; s'il n'en a plus, il reste une
   opération ordinaire, avec ses propres données. Dans la vue nodale, les
   opérations sorties gardent leur position à l'écran ; le cadre du groupe
   se recalcule autour des enfants restants.
@@ -163,7 +186,7 @@ nodale (une seule entrée d'historique).
   déjà dans le groupe, à n'importe quelle profondeur, restent où elles sont.
   Les autres deviennent enfants du groupe et se placent après son dernier
   descendant dans l'ordre des opérations, en gardant leur ordre. Les
-  dépendances ne changent pas. Une opération sans enfant qui en reçoit
+  dépendances entre opérations ajoutées ensemble sont gardées. Une opération sans enfant qui en reçoit
   devient ainsi un groupe : elle garde son type, son libellé, sa durée (en
   mode saisi par défaut), ses images et ses dépendances, qui valent alors
   pour tout son contenu (symétrique de Dégrouper, qui laisse un groupe vidé
@@ -171,8 +194,9 @@ nodale (une seule entrée d'historique).
   `app.add_to_group_refusal` (sans Qt), qui refuse :
   - une sélection déjà entièrement dans le groupe (rien à faire) ;
   - un groupe dans lui-même ou dans son propre contenu ;
-  - une opération (ou l'un de ses descendants) reliée par une dépendance au
-    groupe ou à l'un de ses ancêtres, qui deviendraient ses ancêtres.
+  - une opération reliée à une opération qui reste dehors (le groupe
+    lui-même, par exemple) : pour l'instant, ses liaisons ne remontent pas
+    encore au groupe (#90).
 - **Transformer en groupe** (`app.make_group`, menu contextuel d'une
   opération sans enfant) : l'opération devient un groupe dont le premier
   enfant est une nouvelle opération (« Nouvelle opération », type par
@@ -183,9 +207,8 @@ nodale (une seule entrée d'historique).
 - **Dissoudre** transfère les dépendances du groupe à ses enfants, sans
   créer de doublon : un prédécesseur du groupe précède chaque enfant sans
   prédécesseur dans le groupe, et chaque enfant sans successeur dans le
-  groupe précède les successeurs du groupe. Une dépendance entre les
-  descendants de deux enfants compte comme une dépendance entre ces enfants.
-  Le graphe déplié garde ainsi le même ordre de fabrication.
+  groupe précède les successeurs du groupe. Le graphe déplié garde ainsi le
+  même ordre de fabrication.
 - **Affichage dans la vue nodale** :
   - un groupe **déplié** est un cadre (barre de titre et bouton « − ») qui
     entoure ses enfants. Sa taille est calculée à partir d'eux, elle n'est
@@ -343,9 +366,12 @@ nodale (une seule entrée d'historique).
   L'élément glissé lui-même n'est pas entouré.
 - La règle est dans `app.link_refusal` (sans Qt) : refus d'une opération
   vers elle-même, d'un doublon, d'une liaison entre un groupe et l'un de
-  ses descendants, et de tout cycle sur le graphe déplié
-  (`domain.would_create_cycle`). Viser le cadre d'un groupe déplié ou un
-  groupe replié relie le groupe lui-même.
+  ses descendants, d'une liaison entre opérations qui ne sont pas sœurs
+  et de tout cycle (`domain.would_create_cycle`). Pour des opérations qui
+  ne sont pas sœurs, la raison nomme le groupe à relier à la place
+  (« Relier plutôt le groupe « … » », d'après `app.groups_to_link_instead`).
+  Viser le cadre d'un groupe déplié ou un groupe replié relie le groupe
+  lui-même.
 - Seul un clic sur une flèche (ou juste à côté) la sélectionne ; elle est
   alors plus épaisse et bleue. La sélection au lasso ne prend que les
   nœuds et les cadres, jamais les flèches ; supprimer des opérations
@@ -358,8 +384,9 @@ nodale (une seule entrée d'historique).
 ### Avertissements de validation
 
 - La validation du graphe (`domain.validate`) signale deux cas : les
-  **boucles de dépendances** (sur le graphe déplié ; la vue nodale refuse
-  de les créer, mais un fichier peut en contenir) et les **opérations
+  **boucles de dépendances** (niveau par niveau ; la vue nodale refuse
+  de les créer, mais un fichier peut en contenir, par exemple après la
+  migration de liaisons croisées entre sous-groupes) et les **opérations
   isolées**, reliées à aucune autre (ni elles, ni un ancêtre, ni un
   descendant), dans un projet de plus d'une opération.
 - `app.validation_warnings` met ces avertissements en forme pour les vues,
@@ -461,11 +488,11 @@ Un projet = un fichier `.bplm`, qui est une archive zip contenant :
 Le projet reste ainsi un seul fichier, facile à partager par mail ou sur un
 espace commun.
 
-Structure de `project.json` (version 2) :
+Structure de `project.json` (version 3) :
 
 ```json
 {
-  "format_version": 2,
+  "format_version": 3,
   "project": {
     "name": "Châssis",
     "start_date": "2026-03-02",
@@ -503,6 +530,8 @@ Structure de `project.json` (version 2) :
   personnalisé), son groupe `parent` (`null` au premier niveau) et son
   `duration_mode` : `manual` (durée saisie) ou `computed` (calculée à partir
   des enfants).
+- Une dépendance ne relie que des opérations sœurs (même `parent`) : un
+  fichier qui en contient une autre est refusé.
 - L'ordre des types, des opérations et des dépendances est conservé. Un
   groupe peut figurer après ses enfants dans la liste des opérations : les
   parents sont rattachés une fois toutes les opérations lues.
@@ -522,8 +551,14 @@ Structure de `project.json` (version 2) :
   la suite ; une version inconnue ou plus récente est refusée.
 - Migration v1 → v2 : les opérations deviennent des opérations de
   fabrication de premier niveau, à durée saisie ; le projet n'a ni type
-  personnalisé ni groupe replié. Un fichier ouvert en v1 est enregistré
-  en v2.
+  personnalisé ni groupe replié.
+- Migration v2 → v3 : les dépendances ne relient plus que des opérations
+  sœurs. Chaque dépendance entre niveaux différents est remontée au niveau
+  où ses extrémités sont sœurs, sans doublon (`domain.lift_links`). Une
+  liaison croisée entre deux sous-groupes (A1 → B1 et B2 → A2) devient un
+  cycle A → B → A : il est gardé et signalé par les avertissements de
+  validation, rien n'est perdu en silence. Un fichier ouvert dans une
+  version ancienne est enregistré dans la version courante.
 - Toutes les erreurs de lecture ou d'écriture héritent de
   `ProjectFileError` (archive invalide, `project.json` absent, JSON
   invalide, contenu invalide, version non prise en charge, image

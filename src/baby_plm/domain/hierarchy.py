@@ -31,10 +31,6 @@ class Hierarchy:
         """Return whether ``ancestor`` is a (strict) ancestor of the operation."""
         return ancestor in self.ancestors_of(operation_id)
 
-    def are_nested(self, first: OperationId, second: OperationId) -> bool:
-        """Return whether one operation is a strict ancestor of the other."""
-        return self.is_ancestor(first, second) or self.is_ancestor(second, first)
-
     def has_children(self, operation_id: OperationId) -> bool:
         """Return whether the operation is the parent of another one."""
         return operation_id in self._parents.values()
