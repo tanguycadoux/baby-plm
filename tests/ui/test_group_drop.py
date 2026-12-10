@@ -247,3 +247,17 @@ def test_operation_linked_to_the_target_is_refused(
     assert scene.node(PAINT.id).highlight is LinkHighlight.INVALID
     assert scene.drop_group is None
     assert scene.drop_message
+
+
+def test_dropping_a_linked_operation_lifts_its_links(
+    view: NodeView, scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    target = scene.node(DRILL.id).center()
+
+    press_and_move(view, scene, PAINT.id, target)
+    assert scene.node(DRILL.id).highlight is LinkHighlight.VALID
+    release(view, target)
+
+    assert document.project.children_of(DRILL.id) == (PAINT.id,)
+    assert document.project.dependencies == (Dependency(group, DRILL.id),)
+    assert scene.edge(Dependency(group, DRILL.id)).target is scene.frame(DRILL.id)
