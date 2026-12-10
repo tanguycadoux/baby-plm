@@ -128,7 +128,6 @@ def test_detached_scene_ignores_old_document(
 
 
 def test_moving_a_node_pushes_one_command(scene: NodeScene, document: Document) -> None:
-    scene.begin_moves()
     scene.node(CUT.id).setPos(50, 80)
     scene.commit_moves()
 
@@ -140,7 +139,6 @@ def test_moving_a_node_pushes_one_command(scene: NodeScene, document: Document) 
 def test_moving_several_nodes_is_one_history_entry(
     scene: NodeScene, document: Document
 ) -> None:
-    scene.begin_moves()
     scene.node(CUT.id).setPos(10, 10)
     scene.node(WELD.id).setPos(400, 10)
     scene.commit_moves()
@@ -155,7 +153,6 @@ def test_moving_several_nodes_is_one_history_entry(
 def test_click_without_move_pushes_nothing(
     scene: NodeScene, document: Document
 ) -> None:
-    scene.begin_moves()
     scene.commit_moves()
 
     assert not document.is_modified
@@ -163,7 +160,6 @@ def test_click_without_move_pushes_nothing(
 
 
 def test_undo_move_puts_node_back(scene: NodeScene, document: Document) -> None:
-    scene.begin_moves()
     scene.node(CUT.id).setPos(50, 80)
     scene.commit_moves()
 
@@ -194,6 +190,52 @@ def test_drag_with_the_mouse_moves_the_node(
     send_mouse(viewport, QEvent.Type.MouseButtonRelease, end, Qt.MouseButton.LeftButton)
 
     assert document.project.positions[CUT.id] == Position(40, 30)
+
+
+def drag_by(view: NodeView, start: QPoint, offset: QPoint) -> None:
+    """Press at ``start``, move by ``offset`` and release there."""
+    viewport = view.viewport()
+    end = start + offset
+    send_mouse(viewport, QEvent.Type.MouseButtonPress, start, Qt.MouseButton.LeftButton)
+    send_mouse(viewport, QEvent.Type.MouseMove, end, Qt.MouseButton.NoButton)
+    send_mouse(viewport, QEvent.Type.MouseButtonRelease, end, Qt.MouseButton.LeftButton)
+
+
+def test_drag_right_after_a_double_click_is_recorded(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    view.reset_zoom()
+    start = view.mapFromScene(scene.node(CUT.id).center())
+    end = start + QPoint(40, 30)
+    viewport = view.viewport()
+    left = Qt.MouseButton.LeftButton
+
+    send_mouse(viewport, QEvent.Type.MouseButtonPress, start, left)
+    send_mouse(viewport, QEvent.Type.MouseButtonRelease, start, left)
+    send_mouse(viewport, QEvent.Type.MouseButtonDblClick, start, left)
+    send_mouse(viewport, QEvent.Type.MouseMove, end, Qt.MouseButton.NoButton)
+    send_mouse(viewport, QEvent.Type.MouseButtonRelease, end, left)
+
+    assert document.project.positions[CUT.id] == Position(40, 30)
+    document.undo_stack.push(UpdateOperation(replace(WELD, label="Welding")))
+    assert node_position(scene, CUT) == (40, 30)
+
+
+def test_interrupted_drag_does_not_make_the_next_one_jump(
+    view: NodeView, scene: NodeScene, document: Document
+) -> None:
+    view.reset_zoom()
+    viewport = view.viewport()
+    start = view.mapFromScene(scene.node(CUT.id).center())
+    send_mouse(viewport, QEvent.Type.MouseButtonPress, start, Qt.MouseButton.LeftButton)
+    send_mouse(
+        viewport, QEvent.Type.MouseMove, start + QPoint(10, 10), Qt.MouseButton.NoButton
+    )
+    scene.node(CUT.id).ungrabMouse()  # the release never reaches it
+
+    drag_by(view, view.mapFromScene(scene.node(WELD.id).center()), QPoint(40, 30))
+
+    assert document.project.positions[WELD.id] == Position(340, 30)
 
 
 def send_mouse(
@@ -247,6 +289,15 @@ def test_fit_all_shows_every_node(view: NodeView, scene: NodeScene) -> None:
     for operation in (CUT, WELD):
         assert visible.contains(scene.node(operation.id).scene_rect())
     assert view.zoom <= 1
+
+
+def test_narrowing_the_view_keeps_the_scene_in_place(view: NodeView) -> None:
+    """A side panel growing must not shift the nodes under the mouse."""
+    corner = view.mapToScene(QPoint(0, 0))
+
+    view.resize(view.width() - 100, view.height())
+
+    assert view.mapToScene(QPoint(0, 0)) == corner
 
 
 def test_fit_all_on_empty_scene_resets_zoom(view: NodeView, scene: NodeScene) -> None:

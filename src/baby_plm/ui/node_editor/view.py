@@ -27,7 +27,9 @@ class NodeView(QGraphicsView):
         # Select a group frame only when it is entirely in the rubber band.
         self.setRubberBandSelectionMode(Qt.ItemSelectionMode.ContainsItemShape)
         self.setTransformationAnchor(Anchor.AnchorUnderMouse)
-        self.setResizeAnchor(Anchor.AnchorViewCenter)
+        # The details panel follows the width of its content: anchored at
+        # the center, the scene would shift under the mouse at each click.
+        self.setResizeAnchor(Anchor.NoAnchor)
         self._pan_origin: QPoint | None = None
 
     @property
