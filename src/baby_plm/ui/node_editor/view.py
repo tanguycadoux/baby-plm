@@ -2,7 +2,7 @@
 
 from typing import override
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, QRectF, Qt
 from PySide6.QtGui import QMouseEvent, QPainter, QWheelEvent
 from PySide6.QtWidgets import QGraphicsView, QWidget
 
@@ -74,6 +74,17 @@ class NodeView(QGraphicsView):
         rect = self._scene.selection_rect()
         if not rect.isEmpty():
             self.centerOn(rect.center())
+
+    def show_selection(self) -> None:
+        """Scroll so that the selected items are in sight, if they fit."""
+        scene = self.scene()
+        if scene is None:
+            return
+        rect = QRectF()
+        for item in scene.selectedItems():
+            rect = rect.united(item.sceneBoundingRect())
+        if not rect.isEmpty():
+            self.ensureVisible(rect, int(FIT_MARGIN), int(FIT_MARGIN))
 
     # Qt events
 

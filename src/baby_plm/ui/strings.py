@@ -1,6 +1,12 @@
 """User-facing texts, grouped here to be translated later."""
 
-from baby_plm.app import AddToGroupRefusal, LinkRefusal
+from baby_plm.app import (
+    AddToGroupRefusal,
+    LinkRefusal,
+    ValidationWarning,
+    WarnedOperation,
+    WarningKind,
+)
 
 APP_NAME = "baby-plm"
 
@@ -41,6 +47,10 @@ OPEN_ERROR_TITLE = "Impossible d'ouvrir le projet"
 SAVE_ERROR_TITLE = "Impossible d'enregistrer le projet"
 OPERATION_TREE_TITLE = "Opérations"
 OPERATION_TREE_HEADERS = ("Type", "Libellé")
+
+# Validation warnings
+WARNINGS_TITLE = "Avertissements"
+NO_WARNINGS = "Aucun avertissement"
 
 # Operation details
 OPERATION_DETAILS_TITLE = "Détails de l'opération"
@@ -212,3 +222,20 @@ def add_to_group_refusal(reason: AddToGroupRefusal) -> str:
 
 # Arrangement
 MENU_ARRANGE = "&Disposition"
+
+
+def warnings_title(count: int) -> str:
+    """Title of the warnings panel, with their number when there are some."""
+    return f"{WARNINGS_TITLE} ({count})" if count else WARNINGS_TITLE
+
+
+def warning_text(warning: ValidationWarning) -> str:
+    """One warning, naming its operations, e.g. « Opération isolée : OP Peinture »."""
+    names = ", ".join(_operation_name(o) for o in warning.operations)
+    if warning.kind is WarningKind.CYCLE:
+        return f"Boucle de dépendances : {names}"
+    return f"Opération isolée : {names}"
+
+
+def _operation_name(operation: WarnedOperation) -> str:
+    return f"{operation.type_prefix} {operation.label}"

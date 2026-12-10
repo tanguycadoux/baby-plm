@@ -24,6 +24,7 @@ from baby_plm.ui.operation_details import OperationDetailsDock
 from baby_plm.ui.operation_tree import OperationTreeDock
 from baby_plm.ui.operation_types_dialog import OperationTypesDialog
 from baby_plm.ui.prompts import Prompts, QtPrompts, SaveChoice
+from baby_plm.ui.validation_warnings import ValidationWarningsDock
 
 DEFAULT_SIZE = (1280, 800)
 StandardKey = QKeySequence.StandardKey
@@ -60,6 +61,11 @@ class MainWindow(QMainWindow):
         self.operation_tree.operations_selected.connect(
             lambda _: self.node_view.center_on_selection()
         )
+        self.validation_warnings = ValidationWarningsDock(self)
+        self.addDockWidget(
+            Qt.DockWidgetArea.LeftDockWidgetArea, self.validation_warnings
+        )
+        self.validation_warnings.warning_activated.connect(self.show_operations)
         self.node_scene.operation_activated.connect(self.open_operation_details)
         self._create_actions()
         self._create_menus()
@@ -116,6 +122,12 @@ class MainWindow(QMainWindow):
         self.operation_details.show_operations([operation_id])
         self.operation_details.edit(operation_id)
 
+    def show_operations(self, operation_ids: list[OperationId]) -> None:
+        """Select the operations, show their details and scroll to them."""
+        self.node_scene.select_operations(operation_ids)
+        self.operation_details.show_operations(operation_ids)
+        self.node_view.show_selection()
+
     # Qt events
 
     @override
@@ -125,6 +137,7 @@ class MainWindow(QMainWindow):
             self.node_scene.detach()
             self.operation_tree.detach()
             self.operation_details.detach()
+            self.validation_warnings.detach()
             event.accept()
         else:
             event.ignore()
@@ -261,6 +274,7 @@ class MainWindow(QMainWindow):
         view_menu.addSeparator()
         view_menu.addAction(self.operation_tree.toggleViewAction())
         view_menu.addAction(self.operation_details.toggleViewAction())
+        view_menu.addAction(self.validation_warnings.toggleViewAction())
 
     def _fill_arrange_menu(self) -> None:
         self.arrange_menu.clear()
@@ -279,6 +293,7 @@ class MainWindow(QMainWindow):
         self.node_scene.set_document(document)  # synced before the actions
         self.operation_tree.set_document(document)  # after the scene it follows
         self.operation_details.set_document(document)  # likewise
+        self.validation_warnings.set_document(document)
         self._unsubscribe = document.subscribe(self._refresh)
         self._refresh()
 
