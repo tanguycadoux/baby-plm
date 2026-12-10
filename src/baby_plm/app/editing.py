@@ -1,6 +1,7 @@
 """Editing operations that may span several commands."""
 
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
 from enum import Enum
 
 from baby_plm.app.command import Command
@@ -21,6 +22,8 @@ from baby_plm.domain import (
     OperationId,
     Position,
     Project,
+    lift_link,
+    new_operation_id,
 )
 
 REMOVE_SEVERAL_TEXT = "Supprimer les opérations"
@@ -40,6 +43,15 @@ class GroupingError(Exception):
     """The operations cannot be grouped or ungrouped as asked."""
 
 
+class GroupingRefusal(Enum):
+    """Why operations cannot be grouped or taken out of their group."""
+
+    INVALID = "invalid"
+    """The selection does not fit the action (no operation, several parents…)."""
+    CYCLE = "cycle"
+    """Lifting the links to the group would close a cycle."""
+
+
 class AddToGroupRefusal(Enum):
     """Why operations cannot be added to a group."""
 
@@ -48,7 +60,9 @@ class AddToGroupRefusal(Enum):
     NESTED = "nested"
     """A group cannot enter itself or its own content."""
     DEPENDENCY = "dependency"
-    """An operation is linked to one that stays outside the group."""
+    """An operation is linked to the group or one of its ancestors."""
+    CYCLE = "cycle"
+    """Lifting the links to the group would close a cycle."""
 
 
 class AddToGroupRefusedError(GroupingError):
@@ -125,22 +139,28 @@ def group_operations(
     with it. The group (of the default type, labelled "Nouveau groupe") takes the
     place of the grouped operations: it is nested in their parent,
     inserted at the place of the first of them in the insertion order and
-    positioned at the top-left corner of their positions. Dependencies
-    between grouped operations are kept inside the group. One history
-    entry.
+    positioned at the top-left corner of their positions. Links between
+    grouped operations stay inside the group; links with the outside are
+    lifted to the group, without duplicates. One history entry.
 
-    Raises ``GroupingError`` if a grouped operation is linked to one left
-    outside: a dependency only links siblings.
+    Raises ``GroupingError`` if ``group_refusal`` refuses the operations:
+    nothing is recorded then.
     """
     project = stack.project
-    selected = set(outermost_operations(project, operation_ids))
+    for operation_id in operation_ids:
+        project.get_operation(operation_id)
+    if group_refusal(project, operation_ids) is not None:
+        raise GroupingError("The operations cannot be grouped")
+    selected = outermost_operations(project, operation_ids)
     parent = _common_parent(project, selected)
-    if _outside_links(project, selected):
-        raise GroupingError("Grouped operations are linked to others")
     order = list(project.operations)
     index = min(order.index(operation_id) for operation_id in selected)
     group = Operation(NEW_GROUP_LABEL)
+    moves = dict.fromkeys(selected, group.id)
+    relink = _relink(project, moves, (group.id, parent))
+    assert relink is not None, "a new group has no link to its content"
     with stack.macro(GROUP_TEXT):
+        _push_unlinks(stack, relink)
         stack.push(
             AddOperation(
                 group,
@@ -149,22 +169,39 @@ def group_operations(
                 parent=parent,
             )
         )
-        stack.push(SetParents(dict.fromkeys(selected, group.id)))
+        stack.push(SetParents(moves))
+        _push_links(stack, relink)
     return group
+
+
+def group_refusal(
+    project: Project, operation_ids: Collection[OperationId]
+) -> GroupingRefusal | None:
+    """Return why ``group_operations`` refuses these operations, None if it accepts.
+
+    The operations must share the same parent, and lifting their links
+    with the outside to the new group must not close a cycle (``X -> A``
+    and ``B -> X`` with A and B grouped).
+    """
+    if not set(operation_ids) <= project.operations.keys():
+        return GroupingRefusal.INVALID
+    selected = outermost_operations(project, operation_ids)
+    try:
+        parent = _common_parent(project, selected)
+    except GroupingError:
+        return GroupingRefusal.INVALID
+    new_group = new_operation_id()
+    relink = _relink(project, dict.fromkeys(selected, new_group), (new_group, parent))
+    if relink is None or _closes_cycle(project, relink):
+        return GroupingRefusal.CYCLE
+    return None
 
 
 def can_group_operations(
     project: Project, operation_ids: Collection[OperationId]
 ) -> bool:
     """Return whether ``group_operations`` accepts these operations."""
-    if not set(operation_ids) <= project.operations.keys():
-        return False
-    selected = outermost_operations(project, operation_ids)
-    try:
-        _common_parent(project, selected)
-    except GroupingError:
-        return False
-    return not _outside_links(project, set(selected))
+    return group_refusal(project, operation_ids) is None
 
 
 def add_to_group_refusal(
@@ -186,8 +223,11 @@ def add_to_group_refusal(
     new_ancestors = {group_id, *project.ancestors_of(group_id)}
     if not new_ancestors.isdisjoint(added):
         return AddToGroupRefusal.NESTED
-    if _outside_links(project, set(added)):
+    relink = _relink(project, dict.fromkeys(added, group_id))
+    if relink is None:
         return AddToGroupRefusal.DEPENDENCY
+    if _closes_cycle(project, relink):
+        return AddToGroupRefusal.CYCLE
     return None
 
 
@@ -206,7 +246,9 @@ def add_to_group(
     operation without children becomes a group this way, keeping its own
     data and dependencies. ``moves``
     gives new positions (typically where the operations were dropped).
-    Dependencies between added operations are kept.
+    Links between added operations are kept; links with their former
+    siblings are lifted to the level where their ends become siblings
+    (typically, they then link the group), without duplicates.
 
     Raises ``AddToGroupRefusedError`` if ``add_to_group_refusal`` refuses
     the operations: nothing is recorded then.
@@ -215,12 +257,17 @@ def add_to_group(
     reason = add_to_group_refusal(project, operation_ids, group_id)
     if reason is not None:
         raise AddToGroupRefusedError(reason)
-    added = set(_added_to_group(project, operation_ids, group_id))
+    added = _added_to_group(project, operation_ids, group_id)
     with stack.macro(ADD_TO_GROUP_TEXT):
         for operation_id, position in (moves or {}).items():
             stack.push(MoveOperation(operation_id, position))
         previous = (group_id, *project.descendants_of(group_id))[-1]
-        stack.push(SetParents(dict.fromkeys(added, group_id)))
+        parents = dict.fromkeys(added, group_id)
+        relink = _relink(project, parents)
+        assert relink is not None, "checked by add_to_group_refusal"
+        _push_unlinks(stack, relink)
+        stack.push(SetParents(parents))
+        _push_links(stack, relink)
         _place_after(stack, added, previous)
 
 
@@ -295,37 +342,60 @@ def ungroup_operations(
     of the given ones are skipped: they move with it. Each one is nested
     in the group's parent and placed right after the group in the
     insertion order, in their current order. Their positions and the
-    dependencies between them are kept. A group left without children is
-    kept, as a plain operation.
+    links between them are kept; links with siblings left in the group
+    are lifted to the group (``P -> X`` becomes ``G -> X``, ``X -> S``
+    becomes ``X -> G``). A group left without children is kept, as a
+    plain operation.
 
-    Raises ``GroupingError`` if an operation is linked to one left in the
-    group: a dependency only links siblings.
+    Raises ``GroupingError`` if ``ungroup_refusal`` refuses the
+    operations: nothing is recorded then.
     """
     project = stack.project
-    selected = set(outermost_operations(project, operation_ids))
+    if ungroup_refusal(project, operation_ids) is not None:
+        raise GroupingError("The operations cannot leave their group")
+    selected = outermost_operations(project, operation_ids)
     group = _common_parent(project, selected)
-    if group is None:
-        raise GroupingError("The operations are not in a group")
-    if _outside_links(project, selected):
-        raise GroupingError("The operations are linked to others in the group")
-    parent = project.parent_of(group)
+    assert group is not None, "checked by ungroup_refusal"
+    moves = dict.fromkeys(selected, project.parent_of(group))
+    relink = _relink(project, moves)
+    assert relink is not None, "operations leaving a group are not nested"
     with stack.macro(UNGROUP_TEXT):
-        stack.push(SetParents(dict.fromkeys(selected, parent)))
+        _push_unlinks(stack, relink)
+        stack.push(SetParents(moves))
+        _push_links(stack, relink)
         _place_after(stack, selected, group)
+
+
+def ungroup_refusal(
+    project: Project, operation_ids: Collection[OperationId]
+) -> GroupingRefusal | None:
+    """Return why ``ungroup_operations`` refuses these operations, None if it accepts.
+
+    The operations must share the same group, and lifting their links
+    with the siblings left in the group must not close a cycle: an
+    operation in the middle of a chain (``P -> X -> S``) cannot leave, as
+    ``G -> X -> G`` would be a cycle.
+    """
+    if not set(operation_ids) <= project.operations.keys():
+        return GroupingRefusal.INVALID
+    selected = outermost_operations(project, operation_ids)
+    try:
+        group = _common_parent(project, selected)
+    except GroupingError:
+        return GroupingRefusal.INVALID
+    if group is None:
+        return GroupingRefusal.INVALID
+    relink = _relink(project, dict.fromkeys(selected, project.parent_of(group)))
+    if relink is None or _closes_cycle(project, relink):
+        return GroupingRefusal.CYCLE
+    return None
 
 
 def can_ungroup_operations(
     project: Project, operation_ids: Collection[OperationId]
 ) -> bool:
     """Return whether ``ungroup_operations`` accepts these operations."""
-    if not set(operation_ids) <= project.operations.keys():
-        return False
-    selected = outermost_operations(project, operation_ids)
-    try:
-        group = _common_parent(project, selected)
-    except GroupingError:
-        return False
-    return group is not None and not _outside_links(project, set(selected))
+    return ungroup_refusal(project, operation_ids) is None
 
 
 def ungroup_operation(stack: UndoStack, group_id: OperationId) -> None:
@@ -402,15 +472,80 @@ def _top_left(
     return Position(min(p.x for p in positions), min(p.y for p in positions))
 
 
-def _outside_links(
-    project: Project, operation_ids: Collection[OperationId]
-) -> list[Dependency]:
-    """Dependencies linking one of the operations to one not among them."""
-    return [
+@dataclass(frozen=True, slots=True)
+class _Relink:
+    """Links to replace when operations change parent."""
+
+    removed: tuple[Dependency, ...]
+    """Links whose ends would no longer be siblings."""
+    added: tuple[Dependency, ...]
+    """Those links lifted, without duplicates nor existing links."""
+
+
+def _relink(
+    project: Project,
+    moves: Mapping[OperationId, OperationId | None],
+    new_group: tuple[OperationId, OperationId | None] | None = None,
+) -> _Relink | None:
+    """Lift the links broken by moving operations to new parents.
+
+    ``moves`` maps each moved operation to its new parent; ``new_group``
+    is a group about to be created, with its parent. Return None if a
+    link cannot be lifted: it would link an operation and its ancestor.
+    """
+
+    def parent_of(operation_id: OperationId) -> OperationId | None:
+        if operation_id in moves:
+            return moves[operation_id]
+        if new_group is not None and operation_id == new_group[0]:
+            return new_group[1]
+        return project.parent_of(operation_id)
+
+    removed = tuple(
         d
         for d in project.dependencies
-        if (d.upstream in operation_ids) != (d.downstream in operation_ids)
-    ]
+        if (d.upstream in moves or d.downstream in moves)
+        and parent_of(d.upstream) != parent_of(d.downstream)
+    )
+    kept = set(project.dependencies).difference(removed)
+    added: dict[Dependency, None] = {}  # ordered set
+    for dependency in removed:
+        link = lift_link(dependency.upstream, dependency.downstream, parent_of)
+        if link is None:
+            return None
+        lifted = Dependency(*link)
+        if lifted not in kept:
+            added[lifted] = None
+    return _Relink(removed, tuple(added))
+
+
+def _closes_cycle(project: Project, relink: _Relink) -> bool:
+    """Whether a lifted link closes a cycle once the links are replaced."""
+    successors: dict[OperationId, list[OperationId]] = {}
+    links = set(project.dependencies).difference(relink.removed)
+    for dependency in (*links, *relink.added):
+        successors.setdefault(dependency.upstream, []).append(dependency.downstream)
+    for dependency in relink.added:
+        reached: set[OperationId] = set()
+        pending = [dependency.downstream]
+        while pending:
+            current = pending.pop()
+            if current == dependency.upstream:
+                return True
+            if current not in reached:
+                reached.add(current)
+                pending.extend(successors.get(current, ()))
+    return False
+
+
+def _push_unlinks(stack: UndoStack, relink: _Relink) -> None:
+    for dependency in relink.removed:
+        stack.push(RemoveDependency(dependency))
+
+
+def _push_links(stack: UndoStack, relink: _Relink) -> None:
+    for dependency in relink.added:
+        stack.push(AddDependency(dependency))
 
 
 def _place_after(
