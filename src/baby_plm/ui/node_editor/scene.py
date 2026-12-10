@@ -886,7 +886,7 @@ class NodeScene(QGraphicsScene):
     def paste(self, at: QPointF | None = None) -> list[OperationId]:
         """Paste the clipboard operations and select them.
 
-        The pasted nodes' top-left corner goes to ``at`` (typically the
+        The center of the pasted nodes goes to ``at`` (typically the
         mouse), or they are shifted from the copied ones if ``at`` is None.
         They go in the selected group if exactly one group is selected,
         else at top level. Return the ids of the top-level copies.
@@ -904,7 +904,13 @@ class NodeScene(QGraphicsScene):
         if len(selection) == 1 and project.is_group(selection[0]):
             parent = selection[0]
         target = None if at is None else Position(at.x(), at.y())
-        roots = paste_operations(self._document, content, parent, target)
+        roots = paste_operations(
+            self._document,
+            content,
+            parent,
+            target,
+            (style.NODE_WIDTH, style.NODE_HEIGHT),
+        )
         self.select_operations(roots)
         return roots
 

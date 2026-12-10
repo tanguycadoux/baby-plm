@@ -203,19 +203,22 @@ def test_paste_twice_gives_distinct_copies(document: Document) -> None:
     assert labels(document, first + second) == ["Drill", "Drill"]
 
 
-def test_paste_at_moves_the_top_left_corner(
+def test_paste_at_moves_the_center_of_the_nodes(
     document: Document, group: OperationId
 ) -> None:
     content = copy(document, [DRILL.id, group])
 
-    drill_copy, group_copy = paste_operations(document, content, at=Position(10, 20))
+    drill_copy, group_copy = paste_operations(
+        document, content, at=Position(10, 20), node_size=(100, 50)
+    )
 
     project = document.project
     cut_copy, weld_copy = project.children_of(group_copy)
-    # The nodes' corner is Drill's left and Cut's top: (-300, 0).
-    assert project.positions[drill_copy] == Position(10, 220)
-    assert project.positions[cut_copy] == Position(310, 20)
-    assert project.positions[weld_copy] == Position(610, 20)
+    # The nodes span x from -300 to 400 (Weld's right) and y from 0 to 250
+    # (Drill's bottom): their center (50, 125) goes to (10, 20).
+    assert project.positions[drill_copy] == Position(-340, 95)
+    assert project.positions[cut_copy] == Position(-40, -105)
+    assert project.positions[weld_copy] == Position(260, -105)
 
 
 def test_paste_without_target_shifts_from_the_originals(document: Document) -> None:
