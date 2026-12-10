@@ -93,8 +93,9 @@ def test_paste_at_a_position_selects_the_copies(
     assert project.parent_of(group_copy) is None
     assert scene.selected_operation_ids() == [group_copy]
     cut_copy, weld_copy = project.children_of(group_copy)
-    assert project.positions[cut_copy] == Position(1000, 500)
-    assert project.positions[weld_copy] == Position(1300, 500)
+    # Cut and Weld span 480 x 64, centered on the mouse.
+    assert project.positions[cut_copy] == Position(1000 - 240, 500 - 32)
+    assert project.positions[weld_copy] == Position(1300 - 240, 500 - 32)
     assert scene.frame(group_copy).isSelected()
     assert document.undo_stack.undo_text == "Coller"
 

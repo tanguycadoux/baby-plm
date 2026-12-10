@@ -156,7 +156,7 @@ class MainWindow(QMainWindow):
         self.new_operation_action = self._view_action(
             strings.ACTION_NEW_OPERATION, QKeySequence(Qt.Key.Key_Insert)
         )
-        self.new_operation_action.triggered.connect(self._create_operation_at_center)
+        self.new_operation_action.triggered.connect(self._create_operation)
         self.delete_action = self._view_action(
             strings.ACTION_DELETE, QKeySequence(QKeySequence.StandardKey.Delete)
         )
@@ -304,9 +304,13 @@ class MainWindow(QMainWindow):
     def _refresh_paste_action(self) -> None:
         self.paste_action.setEnabled(self.node_scene.can_paste())
 
-    def _create_operation_at_center(self) -> None:
-        center = self.node_view.viewport().rect().center()
-        self.node_scene.create_operation_at(self.node_view.mapToScene(center))
+    def _create_operation(self) -> None:
+        """Create at the mouse if it is over the node view, else at the view center."""
+        position = self._mouse_scene_position()
+        if position is None:
+            center = self.node_view.viewport().rect().center()
+            position = self.node_view.mapToScene(center)
+        self.node_scene.create_operation_at(position)
         self.node_view.setFocus()
 
     def _confirm_discard_changes(self) -> bool:

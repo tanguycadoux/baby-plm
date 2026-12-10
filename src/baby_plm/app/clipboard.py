@@ -117,16 +117,18 @@ def paste_operations(
     content: ClipboardContent,
     parent: OperationId | None = None,
     at: Position | None = None,
+    node_size: tuple[float, float] = (0.0, 0.0),
 ) -> list[OperationId]:
     """Insert copies of the clipboard operations, as one history entry.
 
     The copies get new ids and keep the labels of the originals. The
     top-level ones are nested in ``parent`` (None: top level). They are
-    placed so that the top-left corner of the copied nodes is at ``at``,
+    placed so that the center of the bounding box of the copied nodes,
+    each ``node_size`` (width, height) large, is at ``at``,
     or shifted by ``PASTE_OFFSET`` from the originals if ``at`` is None.
     Return the ids of the top-level copies, in order.
     """
-    delta = _paste_delta(content.project, at)
+    delta = _paste_delta(content.project, at, node_size)
     return _insert_copies(document, content, lambda _: parent, delta, PASTE_TEXT)
 
 
@@ -238,8 +240,10 @@ def _parents_first(project: Project) -> list[OperationId]:
     return sorted(project.operations, key=lambda o: len(project.ancestors_of(o)))
 
 
-def _paste_delta(clip: Project, at: Position | None) -> Position:
-    """Shift moving the copied nodes' top-left corner to ``at``."""
+def _paste_delta(
+    clip: Project, at: Position | None, node_size: tuple[float, float]
+) -> Position:
+    """Shift moving the center of the copied nodes' bounding box to ``at``."""
     if at is None:
         return PASTE_OFFSET
     shown = [
@@ -249,9 +253,12 @@ def _paste_delta(clip: Project, at: Position | None) -> Position:
     ]
     if not shown:
         return PASTE_OFFSET
+    width, height = node_size
     left = min(p.x for p in shown)
     top = min(p.y for p in shown)
-    return Position(at.x - left, at.y - top)
+    right = max(p.x for p in shown) + width
+    bottom = max(p.y for p in shown) + height
+    return Position(at.x - (left + right) / 2, at.y - (top + bottom) / 2)
 
 
 def _is_node(project: Project, operation_id: OperationId) -> bool:
