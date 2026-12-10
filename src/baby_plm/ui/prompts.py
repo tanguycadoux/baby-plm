@@ -38,18 +38,9 @@ class QtPrompts:
         self._parent = parent
 
     def ask_save_changes(self, document_name: str) -> SaveChoice:
-        buttons = (
-            QMessageBox.StandardButton.Save
-            | QMessageBox.StandardButton.Discard
-            | QMessageBox.StandardButton.Cancel
-        )
-        answer = QMessageBox.question(
-            self._parent,
-            strings.UNSAVED_TITLE,
-            strings.UNSAVED_MESSAGE.format(name=document_name),
-            buttons,
-            QMessageBox.StandardButton.Save,
-        )
+        box = build_save_changes_box(self._parent, document_name)
+        box.exec()
+        answer = box.standardButton(box.clickedButton())
         if answer == QMessageBox.StandardButton.Save:
             return SaveChoice.SAVE
         if answer == QMessageBox.StandardButton.Discard:
@@ -79,3 +70,25 @@ class QtPrompts:
 
     def show_error(self, title: str, message: str) -> None:
         QMessageBox.critical(self._parent, title, message)
+
+
+def build_save_changes_box(parent: QWidget, document_name: str) -> QMessageBox:
+    """Build the « save the changes? » box, with Save as default button.
+
+    Qt translates « Discard » as « Ne pas tenir compte »; the clearer
+    « Ne pas enregistrer » is set here instead.
+    """
+    box = QMessageBox(
+        QMessageBox.Icon.Question,
+        strings.UNSAVED_TITLE,
+        strings.UNSAVED_MESSAGE.format(name=document_name),
+        QMessageBox.StandardButton.Save
+        | QMessageBox.StandardButton.Discard
+        | QMessageBox.StandardButton.Cancel,
+        parent,
+    )
+    box.setDefaultButton(QMessageBox.StandardButton.Save)
+    discard = box.button(QMessageBox.StandardButton.Discard)
+    if discard is not None:
+        discard.setText(strings.BUTTON_DONT_SAVE)
+    return box
