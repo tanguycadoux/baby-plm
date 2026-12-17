@@ -14,6 +14,7 @@ from baby_plm.domain.errors import (
     InvalidPrefixError,
     NonSiblingDependencyError,
     OperationTypeInUseError,
+    PresentationCycleError,
     SelfDependencyError,
     UnknownDependencyError,
     UnknownOperationError,
@@ -34,6 +35,11 @@ from baby_plm.domain.operation_type import (
     RemovedOperationType,
     is_built_in_operation_type,
     new_operation_type_id,
+)
+from baby_plm.domain.presentation import (
+    PresentationStep,
+    PresentationStrategy,
+    presentation_order,
 )
 from baby_plm.domain.project import Project, RemovedNode, RemovedOperation
 from baby_plm.domain.validation import (
@@ -92,6 +98,9 @@ __all__ = [
     "OperationTypeId",
     "OperationTypeInUseError",
     "Position",
+    "PresentationCycleError",
+    "PresentationStep",
+    "PresentationStrategy",
     "Project",
     "RemovedNode",
     "RemovedOperation",
@@ -108,6 +117,7 @@ __all__ = [
     "lift_links",
     "new_operation_id",
     "new_operation_type_id",
+    "presentation_order",
     "validate",
     "would_create_cycle",
 ]
