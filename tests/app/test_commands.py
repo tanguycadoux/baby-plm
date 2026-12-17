@@ -15,6 +15,7 @@ from baby_plm.app import (
     RemoveOperation,
     ReorderOperation,
     SetCollapsed,
+    SetMainLink,
     SetParent,
     SetParents,
     UpdateOperation,
@@ -172,6 +173,37 @@ def test_set_collapsed(project: Project) -> None:
 
     expand = SetCollapsed(CUT.id, False)
     assert_round_trip(project, expand)
+
+
+def test_set_main_link(project: Project) -> None:
+    command = SetMainLink(Dependency(CUT.id, WELD.id), True)
+
+    assert_round_trip(project, command)
+    command.redo(project)
+    assert project.main_links == {Dependency(CUT.id, WELD.id)}
+    assert_round_trip(project, SetMainLink(Dependency(CUT.id, WELD.id), False))
+
+
+def test_set_main_link_restores_the_link_it_replaced(project: Project) -> None:
+    drill = Operation("Drill")
+    project.add_operation(drill)
+    project.add_dependency(Dependency(drill.id, WELD.id))
+    project.set_main_link(Dependency(CUT.id, WELD.id), True)
+
+    assert_round_trip(project, SetMainLink(Dependency(drill.id, WELD.id), True))
+
+
+def test_remove_dependency_restores_its_main_link(project: Project) -> None:
+    project.set_main_link(Dependency(CUT.id, WELD.id), True)
+
+    assert_round_trip(project, RemoveDependency(Dependency(CUT.id, WELD.id)))
+
+
+def test_remove_operation_restores_its_main_links(project: Project) -> None:
+    project.set_main_link(Dependency(CUT.id, WELD.id), True)
+    project.set_main_link(Dependency(WELD.id, PAINT.id), True)
+
+    assert_round_trip(project, RemoveOperation(WELD.id))
 
 
 def test_macro_command_round_trip(project: Project) -> None:

@@ -18,6 +18,7 @@ from baby_plm.app import (
     move_operations,
     remove_operations,
     set_group_collapsed,
+    set_main_link,
     ungroup_operation,
     ungroup_operations,
     ungroup_refusal,
@@ -591,6 +592,29 @@ def test_insert_operation_on_a_dependency(linked: UndoStack) -> None:
     assert snapshot(project) == before
     stack.redo()
     assert snapshot(project) == after
+
+
+def test_insert_operation_on_a_main_link_keeps_the_row(linked: UndoStack) -> None:
+    stack = linked
+    set_main_link(stack, Dependency(CUT.id, WELD.id), True)
+
+    new = insert_operation(stack, Dependency(CUT.id, WELD.id), "New", Position(0, 0))
+
+    assert stack.project.main_links == {
+        Dependency(CUT.id, new.id),
+        Dependency(new.id, WELD.id),
+    }
+    stack.undo()
+    assert stack.project.main_links == {Dependency(CUT.id, WELD.id)}
+
+
+def test_set_main_link_records_nothing_when_unchanged(linked: UndoStack) -> None:
+    stack = linked
+    stack.set_clean()
+
+    set_main_link(stack, Dependency(CUT.id, WELD.id), False)
+
+    assert stack.is_clean
 
 
 def test_insert_operation_in_a_group_stays_in_the_group(linked: UndoStack) -> None:

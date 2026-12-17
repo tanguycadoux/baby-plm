@@ -29,6 +29,10 @@ ACTION_UNDO = "&Annuler"
 ACTION_REDO = "&Rétablir"
 ACTION_NEW_OPERATION = "Nouvelle &opération"
 ACTION_INSERT_OPERATION = "&Insérer une opération"
+ACTION_MAIN_LINK = "&Lien principal"
+TIP_MAIN_LINK = (
+    "En disposition automatique, garde les deux opérations sur la même ligne"
+)
 ACTION_DELETE = "&Supprimer"
 ACTION_CUT = "Co&uper"
 ACTION_COPY = "&Copier"

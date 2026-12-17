@@ -103,7 +103,7 @@ class DependencyEdge(AttachedArrow):
 
     The arrow is selected only by a click near it (or ``select``), never
     by the rubber band, and is then drawn thicker and in the selection
-    color.
+    color. A main link of the automatic layout is drawn thicker too.
     """
 
     def __init__(
@@ -115,6 +115,7 @@ class DependencyEdge(AttachedArrow):
         super().__init__(source, target)
         self.dependency = dependency
         self._may_select = False
+        self._main = False
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
         self.setZValue(0)
         self.adjust()
@@ -124,6 +125,17 @@ class DependencyEdge(AttachedArrow):
         self.set_ends(
             self.source.output_port.scenePos(), self.target.input_port.scenePos()
         )
+
+    @property
+    def is_main(self) -> bool:
+        """Whether the arrow stands for a main link."""
+        return self._main
+
+    def set_main(self, main: bool) -> None:
+        """Draw the arrow as a main link, or not."""
+        if main != self._main:
+            self._main = main
+            self.update()
 
     def select(self, selected: bool = True) -> None:
         """Select or deselect the arrow (``setSelected`` cannot select it)."""
@@ -180,6 +192,8 @@ class DependencyEdge(AttachedArrow):
         selected = self.isSelected()
         color = style.EDGE_SELECTED if selected else style.EDGE_COLOR
         width = style.EDGE_SELECTED_WIDTH if selected else style.EDGE_WIDTH
+        if self._main:
+            width = max(width, style.EDGE_MAIN_WIDTH)
         self.draw(painter, QPen(color, width))
 
 

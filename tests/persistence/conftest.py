@@ -110,4 +110,5 @@ def assert_same_project(actual: Project, expected: Project) -> None:
         o: expected.parent_of(o) for o in expected.operations
     }
     assert actual.collapsed_groups == expected.collapsed_groups
+    assert actual.main_links == expected.main_links
     assert actual.layout_mode is expected.layout_mode

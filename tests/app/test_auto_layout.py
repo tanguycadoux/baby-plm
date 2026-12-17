@@ -116,6 +116,36 @@ def test_long_arrow_keeps_its_lane() -> None:
     assert all(abs(layout[ids[x]].y - lane) >= METRICS.node_height for x in "BC")
 
 
+def test_main_link_goes_straight_on_at_a_fork() -> None:
+    project, ids = build("ABC", ["AB", "AC"])
+    project.set_main_link(Dependency(ids["A"], ids["C"]), True)
+
+    layout = automatic_layout(project, METRICS)
+
+    assert layout[ids["A"]].y == layout[ids["C"]].y == 0
+    assert layout[ids["B"]].y == ROW
+
+
+def test_join_follows_its_main_link() -> None:
+    project, ids = build("ABXYD", ["AB", "BD", "XY", "YD"])
+    project.set_main_link(Dependency(ids["Y"], ids["D"]), True)
+
+    layout = automatic_layout(project, METRICS)
+
+    assert layout[ids["D"]].y == layout[ids["Y"]].y == ROW
+    assert layout[ids["A"]].y == layout[ids["B"]].y == 0
+
+
+def test_long_main_link_keeps_its_row() -> None:
+    # A -> D skips a layer; B -> C -> D is the other way in.
+    project, ids = build("ABCD", ["AB", "BC", "CD", "AD"])
+    project.set_main_link(Dependency(ids["A"], ids["D"]), True)
+
+    layout = automatic_layout(project, METRICS)
+
+    assert layout[ids["A"]].y == layout[ids["D"]].y
+
+
 def test_independent_chains_stay_on_their_own_rows() -> None:
     project, ids = build("ABCD", ["AB", "CD"])
 

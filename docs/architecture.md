@@ -408,6 +408,8 @@ nodale (une seule entrée d'historique).
   opération », `app.insert_operation`) : un Annuler restaure la flèche
   d'origine. Mêmes gestes que pour créer une opération sur le fond :
   - menu contextuel d'une flèche : « Insérer une opération » (avant
+    « Lien principal », case à cocher qui marque la flèche comme lien
+    principal de la disposition automatique, dessinée plus épaisse, puis
     « Supprimer ») ;
   - double-clic sur une flèche ;
   - touche Insert : sur la flèche survolée par la souris ; sinon, si une
@@ -554,7 +556,8 @@ Structure de `project.json` (version 3) :
   "layout": {
     "mode": "manual",
     "positions": { "8c1e…": { "x": 0.0, "y": 120.5 } },
-    "collapsed": ["4f02…"]
+    "collapsed": ["4f02…"],
+    "main_links": [{ "upstream": "8c1e…", "downstream": "71d9…" }]
   }
 }
 ```
@@ -576,8 +579,10 @@ Structure de `project.json` (version 3) :
   parents sont rattachés une fois toutes les opérations lues.
 - La section `layout`, à part du modèle métier, contient le mode de
   disposition (`mode`, facultatif : `manual` par défaut), les positions des
-  nœuds et la liste des groupes **repliés** (`collapsed`, dans l'ordre des
-  opérations).
+  nœuds, la liste des groupes **repliés** (`collapsed`, dans l'ordre des
+  opérations) et les **liens principaux** de la disposition automatique
+  (`main_links`, facultatif : aucun par défaut, dans l'ordre des
+  dépendances ; chacun doit désigner une dépendance existante).
 - `persistence` expose `save_project(chemin, projet, images)` et
   `load_project(chemin) -> LoadedProject(project, images)` : le domaine ne
   porte que les références d'images, leurs octets voyagent à côté. Seules
@@ -653,7 +658,19 @@ Les cycles étant interdits dans l'éditeur, l'ordre existe toujours.
     droit et les suivants s'empilent en dessous. À une **jonction**,
     l'élément prolonge la ligne de son prédécesseur le plus haut ; les
     autres branches le rejoignent sans bouger. Les lignes sont ensuite
-    remontées aussi haut que leurs voisins de couche le permettent ;
+    remontées aussi haut que leurs voisins de couche le permettent. Le
+    haut et le bas suivent l'ordre des couches, qui part de l'ordre des
+    opérations et n'est remanié que pour éviter des croisements ;
+  - un **lien principal** (`Project.main_links`) impose ce choix : ses deux
+    opérations restent sur la même ligne. À une fourchette, son successeur
+    passe en premier (sauf si cela ajoute un croisement) et continue tout
+    droit ; à une jonction, l'élément suit la ligne de ce prédécesseur.
+    Une opération a au plus un lien principal entrant et un sortant : en
+    marquer un démarque l'autre, dans la même entrée d'historique
+    (`app.set_main_link`). Le marquage est une donnée de présentation,
+    supprimée avec sa dépendance et restaurée avec elle par Annuler ;
+    insérer une opération sur un lien principal rend principaux les deux
+    nouveaux liens ;
   - une flèche longue garde son **couloir** (ses points virtuels occupent
     une place dans les couches traversées) ; elle est dessinée droite sur
     la ligne de son départ et ne s'incurve qu'avant son arrivée, pour ne

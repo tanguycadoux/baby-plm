@@ -62,6 +62,7 @@ from baby_plm.app import (
     remove_elements,
     set_group_collapsed,
     set_layout_mode,
+    set_main_link,
     set_operations_type,
     ungroup_operation,
     ungroup_operations,
@@ -423,15 +424,16 @@ class NodeScene(QGraphicsScene):
                 edge.detach()
                 self.removeItem(edge)
         for dependency in wanted:
-            if dependency in self._edges:
-                continue
-            edge = DependencyEdge(
-                dependency,
-                self._items[dependency.upstream],
-                self._items[dependency.downstream],
-            )
-            self._edges[dependency] = edge
-            self.addItem(edge)
+            shown_edge = self._edges.get(dependency)
+            if shown_edge is None:
+                shown_edge = DependencyEdge(
+                    dependency,
+                    self._items[dependency.upstream],
+                    self._items[dependency.downstream],
+                )
+                self._edges[dependency] = shown_edge
+                self.addItem(shown_edge)
+            shown_edge.set_main(dependency in project.main_links)
         self._sync_port_links(project)
 
     def _sync_port_links(self, project: Project) -> None:
@@ -1233,6 +1235,11 @@ class NodeScene(QGraphicsScene):
         self._items[operation.id].setSelected(True)
         return operation.id
 
+    def set_main_link(self, edge: DependencyEdge, main: bool) -> None:
+        """Mark the arrow's dependency as a main link of the layout, or not."""
+        if self._document is not None:
+            set_main_link(self._document.undo_stack, edge.dependency, main)
+
     def edge_at(self, position: QPointF) -> DependencyEdge | None:
         """Arrow at ``position`` (scene coordinates), if no item covers it."""
         return self._edge_at(position)
@@ -1316,6 +1323,11 @@ class NodeScene(QGraphicsScene):
         """Fill the context menu of an arrow opened at ``position``."""
         insert = menu.addAction(strings.ACTION_INSERT_OPERATION)
         insert.triggered.connect(lambda: self.insert_operation_on(edge, position))
+        main = menu.addAction(strings.ACTION_MAIN_LINK)
+        main.setCheckable(True)
+        main.setChecked(edge.is_main)
+        main.setToolTip(strings.TIP_MAIN_LINK)
+        main.toggled.connect(lambda checked: self.set_main_link(edge, checked))
         menu.addSeparator()
         delete = menu.addAction(strings.ACTION_DELETE)
         delete.triggered.connect(self.delete_selection)

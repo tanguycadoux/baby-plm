@@ -65,6 +65,8 @@ class RemovedOperation:
     descendants: tuple[RemovedNode, ...]
     """Removed descendants, in insertion order."""
     collapsed: bool = False
+    main_links: tuple[Dependency, ...] = ()
+    """Removed dependencies that were main links."""
 
     @property
     def nodes(self) -> tuple[RemovedNode, ...]:
@@ -96,6 +98,7 @@ class Project:
         self._dependencies: dict[Dependency, None] = {}  # ordered set
         self._positions: dict[OperationId, Position] = {}
         self._collapsed: set[OperationId] = set()
+        self._main_links: set[Dependency] = set()
         self.layout_mode = LayoutMode.MANUAL
         self._hierarchy = Hierarchy()
         self._operation_types: dict[OperationTypeId, OperationType] = {
@@ -169,8 +172,10 @@ class Project:
             for i, d in enumerate(self._dependencies)
             if d.upstream in subtree or d.downstream in subtree
         ]
+        main_links = tuple(d for _, d in indexed if d in self._main_links)
         for _, dependency in indexed:
             del self._dependencies[dependency]
+            self._main_links.discard(dependency)
         nodes = [
             self._detach(o, i)
             for i, o in list(enumerate(self._operations))
@@ -186,6 +191,7 @@ class Project:
             parent=root.parent,
             descendants=tuple(n for n in nodes if n is not root),
             collapsed=root.collapsed,
+            main_links=main_links,
         )
 
     def restore_operation(self, removed: RemovedOperation) -> None:
@@ -202,6 +208,7 @@ class Project:
             removed.dependency_indices, removed.dependencies, strict=True
         ):
             self.add_dependency(dependency, index)
+        self._main_links.update(removed.main_links)
 
     # Dependencies
 
@@ -232,7 +239,53 @@ class Project:
             raise UnknownDependencyError(dependency.upstream, dependency.downstream)
         index = list(self._dependencies).index(dependency)
         del self._dependencies[dependency]
+        self._main_links.discard(dependency)
         return index
+
+    @property
+    def main_links(self) -> frozenset[Dependency]:
+        """Dependencies keeping their two operations on one row.
+
+        Presentation data for the automatic layout: an operation has at
+        most one main link coming in and one going out.
+        """
+        return frozenset(self._main_links)
+
+    def is_main_link(self, dependency: Dependency) -> bool:
+        """Return whether the dependency is a main link."""
+        self._require_dependency(dependency)
+        return dependency in self._main_links
+
+    def set_main_link(
+        self, dependency: Dependency, main: bool
+    ) -> tuple[Dependency, ...]:
+        """Mark the dependency as a main link, or not.
+
+        Marking it unmarks the other main links leaving its upstream or
+        entering its downstream operation: they are returned, in insertion
+        order.
+        """
+        self._require_dependency(dependency)
+        if not main:
+            self._main_links.discard(dependency)
+            return ()
+        replaced = tuple(
+            d
+            for d in self._dependencies
+            if d in self._main_links
+            and d != dependency
+            and (
+                d.upstream == dependency.upstream
+                or d.downstream == dependency.downstream
+            )
+        )
+        self._main_links.difference_update(replaced)
+        self._main_links.add(dependency)
+        return replaced
+
+    def _require_dependency(self, dependency: Dependency) -> None:
+        if dependency not in self._dependencies:
+            raise UnknownDependencyError(dependency.upstream, dependency.downstream)
 
     def dependencies_of(self, operation_id: OperationId) -> Iterator[Dependency]:
         """Dependencies where the operation is upstream or downstream."""

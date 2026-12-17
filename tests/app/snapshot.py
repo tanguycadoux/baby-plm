@@ -29,6 +29,7 @@ class Snapshot:
     positions: dict[OperationId, Position]
     parents: dict[OperationId, OperationId | None]
     collapsed_groups: frozenset[OperationId]
+    main_links: frozenset[Dependency]
     operation_types: tuple[OperationType, ...]
 
 
@@ -42,5 +43,6 @@ def snapshot(project: Project) -> Snapshot:
         positions=dict(project.positions),
         parents={o: project.parent_of(o) for o in project.operations},
         collapsed_groups=project.collapsed_groups,
+        main_links=project.main_links,
         operation_types=tuple(project.operation_types.values()),
     )
