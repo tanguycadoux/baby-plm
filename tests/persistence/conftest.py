@@ -57,7 +57,7 @@ def project() -> Project:
     project.set_parent(weld.id, joints.id)
     project.set_parent(paint.id, frame.id)
     project.set_collapsed(joints.id, True)
-    project.add_dependency(Dependency(weld.id, paint.id))
+    project.add_dependency(Dependency(joints.id, paint.id))
     project.add_dependency(Dependency(cut.id, weld.id))
     project.add_dependency(Dependency(frame.id, inspect.id))
     return project

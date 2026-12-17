@@ -205,15 +205,36 @@ def test_refuses_a_dependency_with_a_new_ancestor(stack: UndoStack) -> None:
     assert add_to_group_refusal(project, [DRILL.id], inner) is None
 
 
-def test_refuses_a_descendant_linked_to_a_new_ancestor(
+def test_refuses_an_operation_linked_to_the_group(
     stack: UndoStack, group: OperationId
 ) -> None:
     other = group_operations(stack, [PAINT.id]).id
-    stack.push(AddDependency(Dependency(PAINT.id, group)))
+    stack.push(AddDependency(Dependency(other, group)))
 
     assert add_to_group_refusal(stack.project, [other], group) is (
         AddToGroupRefusal.DEPENDENCY
     )
+
+
+def test_refuses_an_operation_linked_to_one_left_outside(
+    stack: UndoStack, group: OperationId
+) -> None:
+    stack.push(AddDependency(Dependency(CUT.id, PAINT.id)))
+
+    assert add_to_group_refusal(stack.project, [PAINT.id], group) is (
+        AddToGroupRefusal.DEPENDENCY
+    )
+
+
+def test_linked_operations_enter_a_group_together(
+    stack: UndoStack, group: OperationId
+) -> None:
+    stack.push(AddDependency(Dependency(CUT.id, PAINT.id)))
+
+    add_to_group(stack, [CUT.id, PAINT.id], group)
+
+    assert stack.project.children_of(group) == (WELD.id, CUT.id, PAINT.id)
+    assert stack.project.dependencies == (Dependency(CUT.id, PAINT.id),)
 
 
 def test_refusal_rejects_unknown_operations(

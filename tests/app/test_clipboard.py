@@ -50,9 +50,9 @@ def document() -> Document:
     stack.push(AddOperation(CUT, Position(0, 0)))
     stack.push(AddOperation(WELD, Position(300, 0)))
     stack.push(AddOperation(PAINT, Position(600, 200)))
-    stack.push(AddDependency(Dependency(DRILL.id, CUT.id)))
     stack.push(AddDependency(Dependency(CUT.id, WELD.id)))
     group = group_operations(stack, [CUT.id, WELD.id])
+    stack.push(AddDependency(Dependency(DRILL.id, group.id)))
     stack.push(AddDependency(Dependency(group.id, PAINT.id)))
     stack.set_clean()
     return document
@@ -102,13 +102,15 @@ def test_copy_skips_operations_nested_in_another_copied_one(
 
 
 def test_copy_keeps_only_dependencies_inside_the_selection(
-    document: Document,
+    document: Document, group: OperationId
 ) -> None:
-    content = copy(document, [DRILL.id, CUT.id, PAINT.id])
+    content = copy(document, [DRILL.id, group])
 
-    assert content.roots == (DRILL.id, CUT.id, PAINT.id)
-    assert content.project.dependencies == (Dependency(DRILL.id, CUT.id),)
-    assert content.project.custom_operation_types == ()
+    assert content.roots == (DRILL.id, group)
+    assert content.project.dependencies == (
+        Dependency(CUT.id, WELD.id),
+        Dependency(DRILL.id, group),
+    )
 
 
 def test_copy_does_not_change_the_document(
@@ -312,8 +314,15 @@ def test_duplicate_next_to_the_originals(
     assert project.parent_of(cut_copy) == group
     assert project.parent_of(drill_copy) is None
     assert project.positions[cut_copy] == Position(30, 30)
-    assert Dependency(drill_copy, cut_copy) in project.dependencies
     assert document.undo_stack.undo_text == "Dupliquer"
+
+
+def test_duplicate_keeps_links_between_the_copies(
+    document: Document, group: OperationId
+) -> None:
+    drill_copy, group_copy = duplicate_operations(document, [DRILL.id, group])
+
+    assert Dependency(drill_copy, group_copy) in document.project.dependencies
 
 
 def test_duplicate_nothing(document: Document) -> None:

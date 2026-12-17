@@ -9,6 +9,7 @@ from baby_plm.app import (
     LinkRefusedError,
     SetParent,
     UndoStack,
+    groups_to_link_instead,
     link_operations,
     link_refusal,
     remove_elements,
@@ -65,17 +66,34 @@ def test_link_between_a_group_and_its_content_is_refused(stack: UndoStack) -> No
     assert link_refusal(project, DRILL.id, GROUP.id) is LinkRefusal.NESTED
 
 
-def test_links_across_levels_are_allowed(stack: UndoStack) -> None:
+def test_links_across_levels_are_refused(stack: UndoStack) -> None:
     project = stack.project
 
-    assert link_refusal(project, CUT.id, DRILL.id) is None
+    assert link_refusal(project, CUT.id, DRILL.id) is LinkRefusal.NOT_SIBLINGS
+    assert link_refusal(project, DRILL.id, CUT.id) is LinkRefusal.NOT_SIBLINGS
     assert link_refusal(project, GROUP.id, PAINT.id) is None
+
+
+def test_groups_to_link_instead(stack: UndoStack) -> None:
+    project = stack.project
+    other, bend = Operation("Other"), Operation("Bend")
+    stack.push(AddOperation(other))
+    stack.push(AddOperation(bend, parent=other.id))
+
+    assert groups_to_link_instead(project, CUT.id, DRILL.id) == (GROUP.id,)
+    assert groups_to_link_instead(project, DRILL.id, CUT.id) == (GROUP.id,)
+    assert groups_to_link_instead(project, DRILL.id, bend.id) == (
+        GROUP.id,
+        other.id,
+    )
+    assert groups_to_link_instead(project, CUT.id, WELD.id) == ()
+    assert groups_to_link_instead(project, GROUP.id, DRILL.id) == ()
 
 
 def test_cycle_through_a_group_is_refused(stack: UndoStack) -> None:
     stack.push(AddDependency(Dependency(PAINT.id, GROUP.id)))
 
-    assert link_refusal(stack.project, DRILL.id, CUT.id) is LinkRefusal.CYCLE
+    assert link_refusal(stack.project, GROUP.id, CUT.id) is LinkRefusal.CYCLE
 
 
 def test_unknown_operation_is_an_error(stack: UndoStack) -> None:
@@ -89,9 +107,9 @@ def test_unknown_operation_is_an_error(stack: UndoStack) -> None:
 def test_link_operations_is_one_undoable_entry(stack: UndoStack) -> None:
     before = snapshot(stack.project)
 
-    dependency = link_operations(stack, CUT.id, DRILL.id)
+    dependency = link_operations(stack, CUT.id, GROUP.id)
 
-    assert dependency == Dependency(CUT.id, DRILL.id)
+    assert dependency == Dependency(CUT.id, GROUP.id)
     assert stack.project.dependencies[-1] == dependency
     assert stack.undo_text == "Relier les opérations"
     stack.undo()

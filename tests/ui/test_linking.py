@@ -10,6 +10,7 @@ from baby_plm.app import (
     AddDependency,
     AddOperation,
     Document,
+    RemoveDependency,
     group_operations,
     move_operations,
     set_group_collapsed,
@@ -47,9 +48,10 @@ def document() -> Document:
     stack.push(AddOperation(CUT, Position(0, 0)))
     stack.push(AddOperation(WELD, Position(300, 0)))
     stack.push(AddOperation(PAINT, Position(600, 200)))
-    for upstream, downstream in ((DRILL, CUT), (CUT, WELD), (WELD, PAINT)):
-        stack.push(AddDependency(Dependency(upstream.id, downstream.id)))
-    group_operations(stack, [CUT.id, WELD.id])
+    stack.push(AddDependency(Dependency(CUT.id, WELD.id)))
+    group = group_operations(stack, [CUT.id, WELD.id])
+    for upstream, downstream in ((DRILL.id, group.id), (group.id, PAINT.id)):
+        stack.push(AddDependency(Dependency(upstream, downstream)))
     stack.set_clean()
     return document
 
@@ -292,8 +294,9 @@ def test_link_to_an_expanded_group_links_the_group(
 
     drag_link(view, scene.node(PAINT.id), title)
 
-    # Paint follows Weld, which is in the group: a cycle.
+    # Paint follows the group: a cycle.
     assert not document.is_modified
+    document.undo_stack.push(RemoveDependency(Dependency(DRILL.id, group)))
     drag_link(view, scene.node(DRILL.id), title)
     assert document.project.dependencies[-1] == Dependency(DRILL.id, group)
 
@@ -310,15 +313,18 @@ def test_link_from_a_group_to_its_content_is_refused(
     assert not document.is_modified
 
 
-def test_link_across_levels(
+def test_link_across_levels_is_refused(
     view: NodeView, scene: NodeScene, document: Document
 ) -> None:
-    drag_link(view, scene.node(WELD.id), center_point(view, scene.node(PAINT.id)))
-    assert not document.is_modified  # already linked
+    weld = scene.node(WELD.id)
+    target = center_point(view, weld)
 
-    drag_link(view, scene.node(DRILL.id), center_point(view, scene.node(WELD.id)))
+    start_link(view, scene.node(DRILL.id), target)
 
-    assert document.project.dependencies[-1] == Dependency(DRILL.id, WELD.id)
+    assert weld.highlight is LinkHighlight.INVALID
+    assert scene.link_message() == "Relier plutôt le groupe « Nouveau groupe »"
+    send_mouse(view.viewport(), Release, target, Left)
+    assert not document.is_modified
 
 
 def test_link_from_a_collapsed_group(
@@ -438,16 +444,18 @@ def curve_ends(path: QPainterPath) -> tuple[QPointF, QPointF]:
 def test_arrow_goes_from_output_port_to_input_port(
     scene: NodeScene, group: OperationId
 ) -> None:
-    for dependency in (Dependency(CUT.id, WELD.id), Dependency(DRILL.id, CUT.id)):
+    for dependency in (Dependency(CUT.id, WELD.id), Dependency(DRILL.id, group)):
         edge = scene.edge(dependency)
         start, end = curve_ends(edge.path())
         assert start == edge.source.output_port.scenePos()
         assert end == edge.target.input_port.scenePos()
 
 
-def test_arrow_follows_a_moved_node(scene: NodeScene, document: Document) -> None:
+def test_arrow_follows_a_moved_node(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
     move_operations(document.undo_stack, {PAINT.id: Position(-600, 400)})
-    edge = scene.edge(Dependency(WELD.id, PAINT.id))
+    edge = scene.edge(Dependency(group, PAINT.id))
 
     start, end = curve_ends(edge.path())
 
@@ -472,8 +480,10 @@ def edge_point(view: NodeView, scene: NodeScene, dependency: Dependency) -> QPoi
     return view.mapFromScene(path.pointAtPercent(0.3))
 
 
-def test_click_selects_an_arrow(view: NodeView, scene: NodeScene) -> None:
-    dependency = Dependency(WELD.id, PAINT.id)
+def test_click_selects_an_arrow(
+    view: NodeView, scene: NodeScene, group: OperationId
+) -> None:
+    dependency = Dependency(group, PAINT.id)
     point = edge_point(view, scene, dependency)
 
     send_mouse(view.viewport(), Press, point, Left)
@@ -485,8 +495,10 @@ def test_click_selects_an_arrow(view: NodeView, scene: NodeScene) -> None:
     assert scene.has_selection()
 
 
-def test_click_near_an_arrow_selects_it(view: NodeView, scene: NodeScene) -> None:
-    dependency = Dependency(WELD.id, PAINT.id)
+def test_click_near_an_arrow_selects_it(
+    view: NodeView, scene: NodeScene, group: OperationId
+) -> None:
+    dependency = Dependency(group, PAINT.id)
     point = edge_point(view, scene, dependency) + QPoint(0, 4)
 
     send_mouse(view.viewport(), Press, point, Left)
@@ -509,8 +521,10 @@ def test_rubber_band_selects_nodes_but_not_arrows(
     assert scene.selected_dependencies() == []
 
 
-def test_set_selected_cannot_select_an_arrow(scene: NodeScene) -> None:
-    edge = scene.edge(Dependency(WELD.id, PAINT.id))
+def test_set_selected_cannot_select_an_arrow(
+    scene: NodeScene, group: OperationId
+) -> None:
+    edge = scene.edge(Dependency(group, PAINT.id))
 
     edge.setSelected(True)
 
@@ -519,8 +533,10 @@ def test_set_selected_cannot_select_an_arrow(scene: NodeScene) -> None:
     assert edge.isSelected()
 
 
-def test_delete_selected_arrow(scene: NodeScene, document: Document) -> None:
-    dependency = Dependency(WELD.id, PAINT.id)
+def test_delete_selected_arrow(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    dependency = Dependency(group, PAINT.id)
     scene.edge(dependency).select()
 
     scene.delete_selection()
@@ -532,10 +548,10 @@ def test_delete_selected_arrow(scene: NodeScene, document: Document) -> None:
 
 
 def test_delete_arrows_and_operations_together(
-    scene: NodeScene, document: Document
+    scene: NodeScene, document: Document, group: OperationId
 ) -> None:
     before = document.project.dependencies
-    scene.edge(Dependency(WELD.id, PAINT.id)).select()
+    scene.edge(Dependency(group, PAINT.id)).select()
     scene.node(DRILL.id).setSelected(True)
 
     scene.delete_selection()
@@ -545,24 +561,6 @@ def test_delete_arrows_and_operations_together(
     document.undo_stack.undo()
     assert document.project.dependencies == before
     assert DRILL.id in document.project.operations
-
-
-def test_deleting_a_merged_arrow_removes_all_its_dependencies(
-    scene: NodeScene, document: Document, group: OperationId
-) -> None:
-    document.undo_stack.push(AddDependency(Dependency(DRILL.id, WELD.id)))
-    set_group_collapsed(document.undo_stack, group, True)
-    edge = scene.edge(Dependency(DRILL.id, CUT.id))
-    assert len(edge.dependencies) == 2
-
-    edge.select()
-    scene.delete_selection()
-
-    # The arrows hidden in the group or leaving it are kept.
-    assert document.project.dependencies == (
-        Dependency(CUT.id, WELD.id),
-        Dependency(WELD.id, PAINT.id),
-    )
 
 
 def test_delete_action_follows_arrow_selection(qtbot: QtBot) -> None:

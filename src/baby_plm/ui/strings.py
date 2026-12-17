@@ -1,5 +1,7 @@
 """User-facing texts, grouped here to be translated later."""
 
+from collections.abc import Sequence
+
 from baby_plm.app import (
     AddToGroupRefusal,
     LinkRefusal,
@@ -198,11 +200,24 @@ LINK_REFUSALS = {
     LinkRefusal.NESTED: "Un groupe ne peut pas être relié à son contenu",
     LinkRefusal.DUPLICATE: "Ces opérations sont déjà reliées",
     LinkRefusal.CYCLE: "Cette liaison créerait une boucle",
+    LinkRefusal.NOT_SIBLINGS: (
+        "Seules des opérations d'un même groupe peuvent être reliées"
+    ),
 }
 
 
-def link_refusal(reason: LinkRefusal) -> str:
-    """Why a dependency dragged in the node editor is refused."""
+def link_refusal(reason: LinkRefusal, groups: Sequence[str] = ()) -> str:
+    """Why a dependency dragged in the node editor is refused.
+
+    ``groups`` are the labels of the groups to link instead, for
+    operations that are not siblings.
+    """
+    if reason is LinkRefusal.NOT_SIBLINGS:
+        if len(groups) == 1:
+            return f"Relier plutôt le groupe « {groups[0]} »"
+        if groups:
+            names = " et ".join(f"« {group} »" for group in groups)
+            return f"Relier plutôt les groupes {names}"
     return LINK_REFUSALS[reason]
 
 
@@ -211,7 +226,7 @@ ADD_TO_GROUP_REFUSALS = {
     AddToGroupRefusal.ALREADY_INSIDE: "Ces opérations sont déjà dans ce groupe",
     AddToGroupRefusal.NESTED: "Un groupe ne peut pas entrer dans son propre contenu",
     AddToGroupRefusal.DEPENDENCY: (
-        "Une opération ne peut pas entrer dans un groupe auquel elle est reliée"
+        "Une opération reliée à d'autres ne peut pas entrer seule dans ce groupe"
     ),
 }
 

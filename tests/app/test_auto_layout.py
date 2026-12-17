@@ -158,15 +158,6 @@ def test_frame_is_one_block_of_its_size() -> None:
     assert layout[ids["Y"]].y - layout[ids["G"]].y == (80 - 40) / 2
 
 
-def test_dependency_to_nested_operation_counts_for_its_group() -> None:
-    project, ids = build("GAX", ["XA"], {"A": "G"})
-
-    layout = automatic_layout(project, METRICS)
-
-    assert column(layout[ids["X"]]) == 0
-    assert layout[ids["G"]].x == COLUMN
-
-
 def test_collapsed_group_is_a_node_and_moves_its_hidden_content() -> None:
     project, ids = build("XGA", ["XG"], {"A": "G"})
     project.set_collapsed(ids["G"], True)
@@ -183,9 +174,9 @@ def test_collapsed_group_is_a_node_and_moves_its_hidden_content() -> None:
 
 
 def test_crossed_links_between_groups_do_not_break_the_layout() -> None:
-    # A1 -> B1 and B2 -> A2: a cycle between the groups A and B.
+    # A -> B and B -> A: a cycle between the groups A and B.
     project, ids = build(
-        "ABCDEF", ["CE", "FD"], {"C": "A", "D": "A", "E": "B", "F": "B"}
+        "ABCDEF", ["AB", "BA"], {"C": "A", "D": "A", "E": "B", "F": "B"}
     )
 
     layout = automatic_layout(project, METRICS)

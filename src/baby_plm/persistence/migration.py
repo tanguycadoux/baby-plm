@@ -7,9 +7,10 @@ Each migration turns the data of version ``n`` into the data of version
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from baby_plm.domain import lift_links
 from baby_plm.persistence.errors import UnsupportedFormatVersionError
 
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 """Version of the format written by this version of the application."""
 
 JsonObject = dict[str, Any]
@@ -54,7 +55,52 @@ def _v1_to_v2_operation(operation: JsonObject) -> JsonObject:
     }
 
 
-MIGRATIONS: Mapping[int, Migration] = {1: _v1_to_v2}
+def _v2_to_v3(data: JsonObject) -> JsonObject:
+    """Version 3 only links sibling operations.
+
+    Each dependency between operations of different groups is lifted to
+    the level where its ends are siblings (it then links their ancestors
+    at that level), without duplicates. Lifted cross links between
+    subgroups may close a cycle: it is kept, for the validation warnings
+    to show it. Malformed parts are left as they are, for the reader to
+    reject.
+    """
+    project = data.get("project")
+    if not isinstance(project, dict):
+        return dict(data)
+    operations = project.get("operations")
+    dependencies = project.get("dependencies")
+    if not isinstance(operations, list) or not isinstance(dependencies, list):
+        return dict(data)
+    parents = {
+        o["id"]: o.get("parent")
+        for o in operations
+        if isinstance(o, dict) and isinstance(o.get("id"), str)
+    }
+    if not all(_is_link(d) for d in dependencies):
+        return dict(data)
+    links = lift_links(
+        ((d["upstream"], d["downstream"]) for d in dependencies),
+        lambda operation_id: _parent_in(parents, operation_id),
+    )
+    lifted = [{"upstream": up, "downstream": down} for up, down in links]
+    return {**data, "project": {**project, "dependencies": lifted}}
+
+
+def _is_link(dependency: object) -> bool:
+    return (
+        isinstance(dependency, dict)
+        and isinstance(dependency.get("upstream"), str)
+        and isinstance(dependency.get("downstream"), str)
+    )
+
+
+def _parent_in(parents: Mapping[str, object], operation_id: str) -> str | None:
+    parent = parents.get(operation_id)
+    return parent if isinstance(parent, str) else None
+
+
+MIGRATIONS: Mapping[int, Migration] = {1: _v1_to_v2, 2: _v2_to_v3}
 """Migration from version ``n`` (the key) to version ``n + 1``."""
 
 

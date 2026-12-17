@@ -6,11 +6,11 @@ graph. Every function is pure and its output is deterministic: operations
 are considered in project insertion order, successors in dependency
 insertion order.
 
-Groups: a dependency from or to a group applies to its whole content.
-Cycles are therefore searched in the expanded graph, where a dependency
-``u -> v`` links every operation of the subtree of ``u`` (``u`` and its
-descendants) to every operation of the subtree of ``v``. Warnings still
-name the project's own operations.
+Groups: a dependency only links sibling operations, and a dependency
+from or to a group applies to its whole content. Each level of the
+hierarchy is thus an independent graph, and a cycle of the expanded graph
+always shows as a cycle between siblings at some level: cycles are
+searched level by level, directly on the dependencies.
 """
 
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -108,51 +108,38 @@ def find_isolated_operations(project: Project) -> list[OperationId]:
 def would_create_cycle(project: Project, dependency: Dependency) -> bool:
     """Return whether adding ``dependency`` would close a cycle through it.
 
-    The check is made on the expanded graph. A self-dependency, or a
-    dependency between an operation and one of its ancestors, counts as a
-    cycle. Raises ``UnknownOperationError`` if either end does not belong
-    to the project.
+    A self-dependency counts as a cycle. Raises ``UnknownOperationError``
+    if either end does not belong to the project.
     """
-    upstream_tree = set(_subtree(project, dependency.upstream))
-    downstream_tree = _subtree(project, dependency.downstream)
-    if upstream_tree.intersection(downstream_tree):
+    project.get_operation(dependency.upstream)
+    project.get_operation(dependency.downstream)
+    if dependency.upstream == dependency.downstream:
         return True
     forward = _successor_graph(project)
-    return any(_reachable(forward, start) & upstream_tree for start in downstream_tree)
+    return dependency.upstream in _reachable(forward, dependency.downstream)
 
 
 def _successor_graph(project: Project) -> _Graph:
-    return _expanded_graph(project, lambda d: (d.upstream, d.downstream))
+    return _graph(project, lambda d: (d.upstream, d.downstream))
 
 
 def _predecessor_graph(project: Project) -> _Graph:
-    return _expanded_graph(project, lambda d: (d.downstream, d.upstream))
+    return _graph(project, lambda d: (d.downstream, d.upstream))
 
 
-def _expanded_graph(
+def _graph(
     project: Project,
     orient: Callable[[Dependency], tuple[OperationId, OperationId]],
 ) -> _Graph:
-    """Graph linking every operation of the source subtree to the target subtree.
+    """Graph of the dependencies; ``orient`` gives their (source, target).
 
-    ``orient`` gives the (source, target) of each dependency. Neighbours
-    follow dependency insertion order, then subtree order, without
-    duplicates.
+    Neighbours follow dependency insertion order.
     """
-    subtrees = {o: _subtree(project, o) for o in project.operations}
-    graph: dict[OperationId, dict[OperationId, None]] = {
-        o: {} for o in project.operations
-    }
+    graph: dict[OperationId, list[OperationId]] = {o: [] for o in project.operations}
     for dependency in project.dependencies:
         source, target = orient(dependency)
-        for node in subtrees[source]:
-            graph[node].update(dict.fromkeys(subtrees[target]))
-    return {o: tuple(neighbours) for o, neighbours in graph.items()}
-
-
-def _subtree(project: Project, operation_id: OperationId) -> tuple[OperationId, ...]:
-    """The operation followed by its descendants (in insertion order)."""
-    return (operation_id, *project.descendants_of(operation_id))
+        graph[source].append(target)
+    return graph
 
 
 def _family(project: Project, operation_id: OperationId) -> set[OperationId]:

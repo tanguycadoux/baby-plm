@@ -8,6 +8,7 @@ from baby_plm.app import (
     AddDependency,
     AddOperation,
     Document,
+    RemoveDependency,
     group_operations,
     set_group_collapsed,
 )
@@ -196,9 +197,16 @@ def test_dropping_several_operations_is_one_history_entry(
     assert document.undo_stack.is_clean
 
 
+def unlink_paint(document: Document, group: OperationId) -> None:
+    """Remove Group -> Paint, so that Paint can enter another group alone."""
+    document.undo_stack.push(RemoveDependency(Dependency(group, PAINT.id)))
+    document.undo_stack.set_clean()
+
+
 def test_dragging_over_an_operation_outlines_it_in_green(
-    view: NodeView, scene: NodeScene
+    view: NodeView, scene: NodeScene, document: Document, group: OperationId
 ) -> None:
+    unlink_paint(document, group)
     press_and_move(view, scene, PAINT.id, scene.node(DRILL.id).center())
 
     assert scene.node(DRILL.id).highlight is LinkHighlight.VALID
@@ -206,8 +214,9 @@ def test_dragging_over_an_operation_outlines_it_in_green(
 
 
 def test_dropping_on_an_operation_makes_it_a_group(
-    view: NodeView, scene: NodeScene, document: Document
+    view: NodeView, scene: NodeScene, document: Document, group: OperationId
 ) -> None:
+    unlink_paint(document, group)
     target = scene.node(DRILL.id).center()
 
     press_and_move(view, scene, PAINT.id, target)

@@ -296,6 +296,12 @@ INVALID_CONTENT: dict[str, Mutation] = {
             "downstream": _first_operation(d)["parent"],
         }
     ),
+    "dependency between levels": lambda d: d["project"]["dependencies"].append(
+        {
+            "upstream": _first_operation(d)["id"],
+            "downstream": d["project"]["operations"][3]["id"],
+        }
+    ),
     "missing duration mode": lambda d: _first_operation(d).pop("duration_mode"),
     "unknown duration mode": lambda d: _first_operation(d).update(duration_mode="auto"),
     "missing collapsed": lambda d: d["layout"].pop("collapsed"),

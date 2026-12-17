@@ -3,7 +3,6 @@
 from baby_plm.domain.dependency import Dependency
 from baby_plm.domain.duration_mode import DurationMode
 from baby_plm.domain.errors import (
-    AncestorDependencyError,
     BuiltInOperationTypeError,
     DomainError,
     DuplicateDependencyError,
@@ -13,6 +12,7 @@ from baby_plm.domain.errors import (
     HierarchyCycleError,
     InvalidOperationTypeNameError,
     InvalidPrefixError,
+    NonSiblingDependencyError,
     OperationTypeInUseError,
     SelfDependencyError,
     UnknownDependencyError,
@@ -20,6 +20,7 @@ from baby_plm.domain.errors import (
     UnknownOperationTypeError,
 )
 from baby_plm.domain.layout import LayoutMode, Position
+from baby_plm.domain.lifting import lift_dependencies, lift_link, lift_links
 from baby_plm.domain.operation import ImageRef, Operation, OperationId, new_operation_id
 from baby_plm.domain.operation_type import (
     ASSEMBLY,
@@ -68,7 +69,6 @@ __all__ = [
     "WORK_HOUR",
     "WORK_MONTH",
     "WORK_WEEK",
-    "AncestorDependencyError",
     "BuiltInOperationTypeError",
     "CycleWarning",
     "Dependency",
@@ -85,6 +85,7 @@ __all__ = [
     "InvalidPrefixError",
     "IsolatedOperationWarning",
     "LayoutMode",
+    "NonSiblingDependencyError",
     "Operation",
     "OperationId",
     "OperationType",
@@ -102,6 +103,9 @@ __all__ = [
     "find_cycles",
     "find_isolated_operations",
     "is_built_in_operation_type",
+    "lift_dependencies",
+    "lift_link",
+    "lift_links",
     "new_operation_id",
     "new_operation_type_id",
     "validate",

@@ -9,6 +9,7 @@ from baby_plm.app import (
     AddOperation,
     Alignment,
     Document,
+    RemoveDependency,
     group_operations,
 )
 from baby_plm.domain import Dependency, LayoutMode, Operation, Position
@@ -112,7 +113,10 @@ def test_leaving_automatic_layout_keeps_the_computed_positions(
 def test_frame_encloses_its_laid_out_content(
     scene: NodeScene, document: Document
 ) -> None:
-    group = group_operations(document.undo_stack, [WELD.id, PAINT.id]).id
+    stack = document.undo_stack
+    stack.push(RemoveDependency(Dependency(CUT.id, WELD.id)))
+    group = group_operations(stack, [WELD.id, PAINT.id]).id
+    stack.push(AddDependency(Dependency(CUT.id, group)))
     scene.set_automatic_layout(True)
 
     frame = scene.item(group).sceneBoundingRect()

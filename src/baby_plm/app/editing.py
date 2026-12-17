@@ -12,7 +12,7 @@ from baby_plm.app.commands import (
     RemoveOperation,
     ReorderOperation,
     SetCollapsed,
-    SetParent,
+    SetParents,
 )
 from baby_plm.app.undo_stack import UndoStack
 from baby_plm.domain import (
@@ -48,7 +48,7 @@ class AddToGroupRefusal(Enum):
     NESTED = "nested"
     """A group cannot enter itself or its own content."""
     DEPENDENCY = "dependency"
-    """An operation would become linked to one of its ancestors."""
+    """An operation is linked to one that stays outside the group."""
 
 
 class AddToGroupRefusedError(GroupingError):
@@ -125,12 +125,18 @@ def group_operations(
     with it. The group (of the default type, labelled "Nouveau groupe") takes the
     place of the grouped operations: it is nested in their parent,
     inserted at the place of the first of them in the insertion order and
-    positioned at the top-left corner of their positions. Dependencies are
-    kept as they are. One history entry.
+    positioned at the top-left corner of their positions. Dependencies
+    between grouped operations are kept inside the group. One history
+    entry.
+
+    Raises ``GroupingError`` if a grouped operation is linked to one left
+    outside: a dependency only links siblings.
     """
     project = stack.project
     selected = set(outermost_operations(project, operation_ids))
     parent = _common_parent(project, selected)
+    if _outside_links(project, selected):
+        raise GroupingError("Grouped operations are linked to others")
     order = list(project.operations)
     index = min(order.index(operation_id) for operation_id in selected)
     group = Operation(NEW_GROUP_LABEL)
@@ -143,9 +149,7 @@ def group_operations(
                 parent=parent,
             )
         )
-        for operation_id in order:  # keep the children in insertion order
-            if operation_id in selected:
-                stack.push(SetParent(operation_id, group.id))
+        stack.push(SetParents(dict.fromkeys(selected, group.id)))
     return group
 
 
@@ -155,11 +159,12 @@ def can_group_operations(
     """Return whether ``group_operations`` accepts these operations."""
     if not set(operation_ids) <= project.operations.keys():
         return False
+    selected = outermost_operations(project, operation_ids)
     try:
-        _common_parent(project, outermost_operations(project, operation_ids))
+        _common_parent(project, selected)
     except GroupingError:
         return False
-    return True
+    return not _outside_links(project, set(selected))
 
 
 def add_to_group_refusal(
@@ -181,13 +186,8 @@ def add_to_group_refusal(
     new_ancestors = {group_id, *project.ancestors_of(group_id)}
     if not new_ancestors.isdisjoint(added):
         return AddToGroupRefusal.NESTED
-    subtree = set(added)
-    for operation_id in added:
-        subtree.update(project.descendants_of(operation_id))
-    for dependency in project.dependencies:
-        ends = {dependency.upstream, dependency.downstream}
-        if not ends.isdisjoint(subtree) and not ends.isdisjoint(new_ancestors):
-            return AddToGroupRefusal.DEPENDENCY
+    if _outside_links(project, set(added)):
+        return AddToGroupRefusal.DEPENDENCY
     return None
 
 
@@ -206,7 +206,7 @@ def add_to_group(
     operation without children becomes a group this way, keeping its own
     data and dependencies. ``moves``
     gives new positions (typically where the operations were dropped).
-    Dependencies are kept as they are.
+    Dependencies between added operations are kept.
 
     Raises ``AddToGroupRefusedError`` if ``add_to_group_refusal`` refuses
     the operations: nothing is recorded then.
@@ -220,16 +220,8 @@ def add_to_group(
         for operation_id, position in (moves or {}).items():
             stack.push(MoveOperation(operation_id, position))
         previous = (group_id, *project.descendants_of(group_id))[-1]
-        for operation_id in list(project.operations):  # keep their order
-            if operation_id not in added:
-                continue
-            stack.push(SetParent(operation_id, group_id))
-            stack.push(
-                ReorderOperation(
-                    operation_id, _index_after(project, operation_id, previous)
-                )
-            )
-            previous = operation_id
+        stack.push(SetParents(dict.fromkeys(added, group_id)))
+        _place_after(stack, added, previous)
 
 
 def make_group(stack: UndoStack, operation_id: OperationId, label: str) -> Operation:
@@ -302,28 +294,24 @@ def ungroup_operations(
     The operations must share the same group; operations nested in another
     of the given ones are skipped: they move with it. Each one is nested
     in the group's parent and placed right after the group in the
-    insertion order, in their current order. Their positions and
-    dependencies are kept as they are. A group left without children is
+    insertion order, in their current order. Their positions and the
+    dependencies between them are kept. A group left without children is
     kept, as a plain operation.
+
+    Raises ``GroupingError`` if an operation is linked to one left in the
+    group: a dependency only links siblings.
     """
     project = stack.project
     selected = set(outermost_operations(project, operation_ids))
     group = _common_parent(project, selected)
     if group is None:
         raise GroupingError("The operations are not in a group")
+    if _outside_links(project, selected):
+        raise GroupingError("The operations are linked to others in the group")
     parent = project.parent_of(group)
     with stack.macro(UNGROUP_TEXT):
-        previous = group
-        for operation_id in list(project.operations):
-            if operation_id not in selected:
-                continue
-            stack.push(SetParent(operation_id, parent))
-            stack.push(
-                ReorderOperation(
-                    operation_id, _index_after(project, operation_id, previous)
-                )
-            )
-            previous = operation_id
+        stack.push(SetParents(dict.fromkeys(selected, parent)))
+        _place_after(stack, selected, group)
 
 
 def can_ungroup_operations(
@@ -332,11 +320,12 @@ def can_ungroup_operations(
     """Return whether ``ungroup_operations`` accepts these operations."""
     if not set(operation_ids) <= project.operations.keys():
         return False
+    selected = outermost_operations(project, operation_ids)
     try:
-        group = _common_parent(project, outermost_operations(project, operation_ids))
+        group = _common_parent(project, selected)
     except GroupingError:
         return False
-    return group is not None
+    return group is not None and not _outside_links(project, set(selected))
 
 
 def ungroup_operation(stack: UndoStack, group_id: OperationId) -> None:
@@ -347,15 +336,19 @@ def ungroup_operation(stack: UndoStack, group_id: OperationId) -> None:
     The group's dependencies are transferred to its children: a
     predecessor of the group precedes each child without predecessor
     inside the group, and each child without successor inside the group
-    precedes the group's successors. Dependencies between descendants of
-    two children count as dependencies between those children.
+    precedes the group's successors.
     """
     project = stack.project
     if not project.is_group(group_id):
         raise GroupingError("The operation is not a group")
     parent = project.parent_of(group_id)
     children = project.children_of(group_id)
-    internal = _child_links(project, group_id)
+    members = set(children)
+    internal = [
+        (d.upstream, d.downstream)
+        for d in project.dependencies
+        if d.upstream in members and d.downstream in members
+    ]
     sources = [c for c in children if all(down != c for _, down in internal)]
     sinks = [c for c in children if all(up != c for up, _ in internal)]
     old = list(project.dependencies_of(group_id))
@@ -371,11 +364,10 @@ def ungroup_operation(stack: UndoStack, group_id: OperationId) -> None:
     with stack.macro(DISSOLVE_TEXT):
         for dependency in old:
             stack.push(RemoveDependency(dependency))
+        stack.push(SetParents(dict.fromkeys(children, parent)))
         for dependency in new:
             if dependency not in existing:
                 stack.push(AddDependency(dependency))
-        for child in children:
-            stack.push(SetParent(child, parent))
         stack.push(RemoveOperation(group_id))
 
 
@@ -410,22 +402,29 @@ def _top_left(
     return Position(min(p.x for p in positions), min(p.y for p in positions))
 
 
-def _child_links(
-    project: Project, group_id: OperationId
-) -> set[tuple[OperationId, OperationId]]:
-    """Dependencies inside the group, projected on its direct children."""
-    child_of: dict[OperationId, OperationId] = {}
-    for child in project.children_of(group_id):
-        child_of[child] = child
-        for descendant in project.descendants_of(child):
-            child_of[descendant] = child
-    links: set[tuple[OperationId, OperationId]] = set()
-    for dependency in project.dependencies:
-        upstream = child_of.get(dependency.upstream)
-        downstream = child_of.get(dependency.downstream)
-        if upstream is not None and downstream is not None and upstream != downstream:
-            links.add((upstream, downstream))
-    return links
+def _outside_links(
+    project: Project, operation_ids: Collection[OperationId]
+) -> list[Dependency]:
+    """Dependencies linking one of the operations to one not among them."""
+    return [
+        d
+        for d in project.dependencies
+        if (d.upstream in operation_ids) != (d.downstream in operation_ids)
+    ]
+
+
+def _place_after(
+    stack: UndoStack, operation_ids: Collection[OperationId], previous: OperationId
+) -> None:
+    """Place the operations right after ``previous``, in their current order."""
+    project = stack.project
+    for operation_id in [o for o in project.operations if o in operation_ids]:
+        stack.push(
+            ReorderOperation(
+                operation_id, _index_after(project, operation_id, previous)
+            )
+        )
+        previous = operation_id
 
 
 def _added_to_group(
