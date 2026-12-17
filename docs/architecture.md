@@ -672,6 +672,11 @@ Les cycles étant interdits dans l'éditeur, l'ordre existe toujours.
   `fitInView` à chaque image, 0,6 s). Une marge garde un peu de contexte
   autour, et le zoom ne dépasse pas la taille réelle : un nœud seul n'occupe
   pas tout l'écran.
+- Une **carte** à gauche de l'écran montre en grand chaque opération de
+  l'étape : type (et, pour un groupe, son nombre d'opérations), titre en
+  entier (sur plusieurs lignes si besoin, alors qu'il est tronqué sur le
+  nœud) et image de couverture (`app.cover_image`), à la place qui reste.
+  La caméra cadre l'étape dans le reste de l'écran, à droite de la carte.
 - L'étape en cours est entourée en bleu ; les éléments déjà présentés sont
   grisés (teinte grise et transparence), ceux à venir atténués (très
   transparents). Le cadre d'un groupe dont le contenu est en cours reste

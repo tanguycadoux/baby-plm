@@ -16,14 +16,25 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from typing import override
 
-from PySide6.QtCore import QEasingCurve, QRect, QRectF, QSizeF, Qt, QVariantAnimation
+from PySide6.QtCore import (
+    QEasingCurve,
+    QPointF,
+    QRect,
+    QRectF,
+    QSizeF,
+    Qt,
+    QVariantAnimation,
+)
 from PySide6.QtGui import (
     QCloseEvent,
     QColor,
+    QFont,
+    QFontMetricsF,
     QKeyEvent,
     QMouseEvent,
     QPainter,
     QPen,
+    QPixmap,
     QResizeEvent,
     QWheelEvent,
 )
@@ -35,13 +46,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from baby_plm.domain import OperationId, PresentationStep, Project
+from baby_plm.app import cover_image
+from baby_plm.domain import ImageRef, OperationId, PresentationStep, Project
 from baby_plm.ui import strings
 from baby_plm.ui.node_editor.edge_item import AttachedArrow, PortLink
 from baby_plm.ui.node_editor.frame_item import GroupFrame
 from baby_plm.ui.node_editor.operation_item import OperationItem, PortSide
 from baby_plm.ui.node_editor.scene import NodeScene, representatives
-from baby_plm.ui.slideshow import ACCENT, BACKGROUND, MUTED
+from baby_plm.ui.slideshow import ACCENT, BACKGROUND, MUTED, TEXT
 from baby_plm.ui.step_navigation import (
     navigate_by_button,
     navigate_by_key,
@@ -64,6 +76,21 @@ HIGHLIGHT_WIDTH = 3.0
 PROGRESS_MARGINS = (48, 16)
 """Right and bottom margins of the step number, as in the slideshow."""
 PROGRESS_POINT_SIZE = 16
+
+CARD_WIDTH_RATIO = 0.3
+"""Share of the screen width taken by the card of the step."""
+CARD_MIN_WIDTH = 320.0
+CARD_MAX_WIDTH = 560.0
+CARD_MARGIN = 32.0
+CARD_PADDING = 24.0
+CARD_SPACING = 12.0
+CARD_GAP = 16.0
+"""Gap between the cards of a step showing several operations."""
+CARD_RADIUS = 12.0
+CARD_FILL = "#ffffff"
+CARD_BORDER = "#d0d5db"
+CARD_KIND_POINT_SIZE = 13
+CARD_TITLE_POINT_SIZE = 24
 
 ItemFlag = QGraphicsItem.GraphicsItemFlag
 
@@ -128,6 +155,11 @@ def link_state(ends: Sequence[TourState]) -> TourState:
     return TourState.PAST
 
 
+def card_width(viewport_width: float) -> float:
+    """Width of the card showing the step, on the left of the screen."""
+    return min(max(viewport_width * CARD_WIDTH_RATIO, CARD_MIN_WIDTH), CARD_MAX_WIDTH)
+
+
 def camera_rect(
     content: QRectF,
     viewport: QSizeF,
@@ -165,6 +197,10 @@ class CameraTourWindow(QGraphicsView):
 
     Navigation with the keyboard and the mouse as in the slideshow (see
     ``step_navigation``). The step number is shown at the bottom right.
+
+    A card on the left shows each operation of the step larger than its
+    node: type, whole title and cover image (``images`` holds the image
+    data). The camera frames the step in the rest of the screen.
     """
 
     def __init__(
@@ -174,6 +210,7 @@ class CameraTourWindow(QGraphicsView):
         steps: Sequence[PresentationStep],
         parent: QWidget | None = None,
         duration_ms: int = CAMERA_DURATION_MS,
+        images: Mapping[ImageRef, bytes] | None = None,
     ) -> None:
         super().__init__(scene, parent)
         if not steps:
@@ -195,6 +232,8 @@ class CameraTourWindow(QGraphicsView):
         self._scene = scene
         self._project = project
         self._steps = tuple(steps)
+        self._images = dict(images or {})
+        self._pixmaps: dict[ImageRef, QPixmap | None] = {}
         self._index = 0
         self._items = scene.operation_items()
         self._frames = {o: isinstance(i, GroupFrame) for o, i in self._items.items()}
@@ -306,6 +345,7 @@ class CameraTourWindow(QGraphicsView):
     @override
     def drawForeground(self, painter: QPainter, rect: QRectF | QRect) -> None:
         painter.save()
+        painter.setOpacity(1.0)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         pen = QPen(QColor(ACCENT), HIGHLIGHT_WIDTH)
         pen.setCosmetic(True)
@@ -316,7 +356,8 @@ class CameraTourWindow(QGraphicsView):
             outline = item.scene_rect().adjusted(-margin, -margin, margin, margin)
             painter.drawRoundedRect(outline, 12, 12)
         painter.resetTransform()
-        font = painter.font()
+        self._paint_cards(painter)
+        font = QFont(self.font())
         font.setPointSize(PROGRESS_POINT_SIZE)
         painter.setFont(font)
         painter.setPen(QColor(MUTED))
@@ -366,7 +407,11 @@ class CameraTourWindow(QGraphicsView):
         viewport = self.viewport().size().toSizeF()
         if viewport.isEmpty():
             return content
-        return camera_rect(content, viewport)
+        left = card_width(viewport.width()) + CARD_MARGIN
+        free = QSizeF(max(viewport.width() - left, 1.0), viewport.height())
+        rect = camera_rect(content, free)
+        scale = free.width() / rect.width()
+        return rect.adjusted(-left / scale, 0, 0, 0)
 
     def _move_camera(self, target: QRectF, animate: bool) -> None:
         self._camera.stop()
@@ -382,6 +427,43 @@ class CameraTourWindow(QGraphicsView):
     def _frame(self, rect: object) -> None:
         if isinstance(rect, QRectF) and not rect.isEmpty():
             self.fitInView(rect, Qt.AspectRatioMode.KeepAspectRatio)
+
+    # Cards of the step
+
+    def _paint_cards(self, painter: QPainter) -> None:
+        """Cards of the step's operations, stacked on the left of the screen."""
+        viewport = QRectF(self.viewport().rect())
+        width = card_width(viewport.width())
+        operation_ids = self.current_step.operation_ids
+        count = len(operation_ids)
+        room = viewport.height() - 2 * CARD_MARGIN - (count - 1) * CARD_GAP
+        cards = [self._card(o, width, room / count) for o in operation_ids]
+        total = sum(c.height for c in cards) + (count - 1) * CARD_GAP
+        top = max(CARD_MARGIN, (viewport.height() - total) / 2)
+        for card in cards:
+            card.paint(painter, QPointF(CARD_MARGIN, top))
+            top += card.height + CARD_GAP
+
+    def _card(
+        self, operation_id: OperationId, width: float, max_height: float
+    ) -> "_Card":
+        project = self._project
+        operation = project.get_operation(operation_id)
+        kind = project.get_operation_type(operation.type_id).name
+        if project.is_group(operation_id):
+            count = len(project.children_of(operation_id))
+            kind = strings.slideshow_group_kind(kind, count)
+        ref = cover_image(project, operation_id)
+        pixmap = self._pixmap(ref) if ref is not None else None
+        return _Card(kind, operation.label, pixmap, width, max_height, self.font())
+
+    def _pixmap(self, ref: ImageRef) -> QPixmap | None:
+        if ref not in self._pixmaps:
+            data = self._images.get(ref)
+            pixmap = QPixmap()
+            loaded = data is not None and pixmap.loadFromData(data)
+            self._pixmaps[ref] = pixmap if loaded else None
+        return self._pixmaps[ref]
 
     # Look of the items
 
@@ -406,6 +488,76 @@ class CameraTourWindow(QGraphicsView):
             item.setFlag(ItemFlag.ItemIgnoresParentOpacity, look.ignores_parent_opacity)
         for item in self._selection:
             item.setSelected(True)
+
+
+class _Card:
+    """Laid out card of one operation: type, whole title, then its image."""
+
+    def __init__(
+        self,
+        kind: str,
+        title: str,
+        pixmap: QPixmap | None,
+        width: float,
+        max_height: float,
+        base: QFont,
+    ) -> None:
+        self.kind, self.title, self.width = kind, title, width
+        self.kind_font = QFont(base)
+        self.kind_font.setPointSize(CARD_KIND_POINT_SIZE)
+        self.title_font = QFont(base)
+        self.title_font.setPointSize(CARD_TITLE_POINT_SIZE)
+        self.title_font.setBold(True)
+        inner = width - 2 * CARD_PADDING
+        self.kind_height = QFontMetricsF(self.kind_font).height()
+        self.title_height = (
+            QFontMetricsF(self.title_font)
+            .boundingRect(QRectF(0, 0, inner, 1e6), _WRAP, title)
+            .height()
+        )
+        texts = self.kind_height + CARD_SPACING + self.title_height
+        self.pixmap = pixmap
+        self.image = QSizeF()
+        room = max_height - 2 * CARD_PADDING - texts - CARD_SPACING
+        if pixmap is not None and not pixmap.isNull() and room > 0:
+            self.image = (
+                pixmap.size()
+                .toSizeF()
+                .scaled(QSizeF(inner, room), Qt.AspectRatioMode.KeepAspectRatio)
+            )
+        image = self.image.height() + CARD_SPACING if not self.image.isEmpty() else 0
+        self.height = 2 * CARD_PADDING + texts + image
+
+    def paint(self, painter: QPainter, origin: QPointF) -> None:
+        rect = QRectF(origin, QSizeF(self.width, self.height))
+        painter.setPen(QPen(QColor(CARD_BORDER), 1))
+        painter.setBrush(QColor(CARD_FILL))
+        painter.drawRoundedRect(rect, CARD_RADIUS, CARD_RADIUS)
+        inner = rect.adjusted(CARD_PADDING, CARD_PADDING, -CARD_PADDING, 0)
+        y = inner.top()
+        painter.setFont(self.kind_font)
+        painter.setPen(QColor(ACCENT))
+        painter.drawText(
+            QRectF(inner.left(), y, inner.width(), self.kind_height),
+            int(Qt.AlignmentFlag.AlignLeft),
+            self.kind,
+        )
+        y += self.kind_height + CARD_SPACING
+        painter.setFont(self.title_font)
+        painter.setPen(QColor(TEXT))
+        painter.drawText(
+            QRectF(inner.left(), y, inner.width(), self.title_height),
+            _WRAP,
+            self.title,
+        )
+        y += self.title_height + CARD_SPACING
+        if self.pixmap is not None and not self.image.isEmpty():
+            target = QRectF(QPointF(0, y), self.image)
+            target.moveLeft(inner.left() + (inner.width() - self.image.width()) / 2)
+            painter.drawPixmap(target, self.pixmap, QRectF(self.pixmap.rect()))
+
+
+_WRAP = int(Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap)
 
 
 def _inherit(item: QGraphicsItem) -> None:

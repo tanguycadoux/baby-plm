@@ -11,6 +11,7 @@ from baby_plm.app import (
     AddDependency,
     AddOperation,
     Document,
+    add_operation_images,
     group_operations,
     set_group_collapsed,
 )
@@ -24,16 +25,21 @@ from baby_plm.domain import (
 )
 from baby_plm.ui import strings
 from baby_plm.ui.camera_tour import (
+    CARD_MARGIN,
+    CARD_MAX_WIDTH,
+    CARD_MIN_WIDTH,
     FUTURE_OPACITY,
     PAST_OPACITY,
     CameraTourWindow,
     TourState,
     camera_rect,
+    card_width,
     link_state,
 )
 from baby_plm.ui.main_window import MainWindow
 from baby_plm.ui.node_editor import NodeScene
 from baby_plm.ui.slideshow import SlideshowOptions
+from tests.app.test_operation_images import png
 from tests.ui.test_main_window import FakePrompts
 
 Key = Qt.Key
@@ -132,9 +138,9 @@ def test_next_step_moves_the_camera_to_it(
     shown = window.mapToScene(window.viewport().rect()).boundingRect()
     assert labels(window, document) == ["Paint"]
     assert contains(shown, scene.item(PAINT.id).scene_rect())
-    assert shown.center().x() == pytest.approx(
-        scene.item(PAINT.id).scene_rect().center().x(), abs=1
-    )
+    center = window.mapFromScene(scene.item(PAINT.id).center())
+    free_left = card_width(1200) + CARD_MARGIN
+    assert center.x() == pytest.approx((free_left + 1200) / 2, abs=2)
 
 
 def test_camera_move_is_animated(
@@ -159,6 +165,44 @@ def test_camera_move_is_animated(
         )
 
     qtbot.waitUntil(arrived, timeout=2000)
+
+
+def test_card_width_follows_the_screen_within_limits() -> None:
+    assert card_width(800) == CARD_MIN_WIDTH
+    assert card_width(1200) == pytest.approx(360)
+    assert card_width(4000) == CARD_MAX_WIDTH
+
+
+def test_camera_keeps_the_step_clear_of_the_card(
+    qtbot: QtBot, scene: NodeScene, document: Document
+) -> None:
+    window = tour(qtbot, scene, document)
+
+    for index in range(window.step_count):
+        window.go_to(index)
+        for operation_id in window.current_step.operation_ids:
+            if scene.is_shown(operation_id):
+                rect = window.mapFromScene(scene.item(operation_id).scene_rect())
+                left = rect.boundingRect().left()
+                assert left > card_width(1200) + CARD_MARGIN
+
+
+def test_card_shows_the_cover_image(
+    qtbot: QtBot, scene: NodeScene, document: Document
+) -> None:
+    add_operation_images(document, DRILL.id, [png(255)])
+    steps = presentation_order(document.project, PresentationStrategy.BY_BRANCH)
+    window = CameraTourWindow(
+        scene, document.project, steps, duration_ms=0, images=document.images
+    )
+    qtbot.addWidget(window)
+    window.resize(1200, 700)
+    window.show()
+
+    picture = window.grab().toImage()
+
+    center = picture.pixelColor(int(CARD_MARGIN + card_width(1200) / 2), 400)
+    assert center.red() > 200 and center.green() < 80
 
 
 # States
