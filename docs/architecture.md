@@ -647,8 +647,17 @@ Les cycles étant interdits dans l'éditeur, l'ordre existe toujours.
   - les éléments d'une couche sont **empilés verticalement**, dans un ordre
     qui limite les croisements des flèches (heuristique du barycentre, les
     flèches longues passant par des points virtuels dans les couches
-    qu'elles traversent), puis rapprochés de la hauteur moyenne de leurs
-    voisins pour garder les chaînes droites ;
+    qu'elles traversent) ;
+  - un élément **prolonge la ligne de son prédécesseur** : on ne change de
+    ligne qu'à une **fourchette**, où le premier successeur continue tout
+    droit et les suivants s'empilent en dessous. À une **jonction**,
+    l'élément prolonge la ligne de son prédécesseur le plus haut ; les
+    autres branches le rejoignent sans bouger. Les lignes sont ensuite
+    remontées aussi haut que leurs voisins de couche le permettent ;
+  - une flèche longue garde son **couloir** (ses points virtuels occupent
+    une place dans les couches traversées) ; elle est dessinée droite sur
+    la ligne de son départ et ne s'incurve qu'avant son arrivée, pour ne
+    pas passer derrière un nœud ;
   - un **groupe déplié** est disposé récursivement : son contenu est
     organisé dans le cadre, et le cadre est un bloc à son niveau : chaque
     niveau ne tient compte que des dépendances entre ses éléments, qui sont

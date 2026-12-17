@@ -32,6 +32,8 @@ from baby_plm.ui.node_editor.operation_item import (
 GraphicsItemChange = QGraphicsItem.GraphicsItemChange
 
 MIN_CURVE_OFFSET = 50.0
+MAX_BEND_WIDTH = 2 * style.LAYOUT_COLUMN_GAP
+"""Widest bend of a link: past it, a long link goes straight on its row."""
 """Smallest horizontal distance from a port to its Bézier control point."""
 
 
@@ -308,10 +310,15 @@ def link_path(
 
     A horizontal cubic Bézier curve: it leaves ``start`` to the right and
     enters ``end`` from the left, so that an arrow going backwards (end
-    left of start) still reads well.
+    left of start) still reads well. A long link goes straight along the
+    row of ``start`` and only bends before ``end``, so that it does not
+    cross the items laid out between them.
     """
-    offset = max(min_offset, abs(end.x() - start.x()) / 2)
     path = QPainterPath(start)
+    if end.x() - start.x() > MAX_BEND_WIDTH:
+        start = QPointF(end.x() - MAX_BEND_WIDTH, start.y())
+        path.lineTo(start)
+    offset = max(min_offset, abs(end.x() - start.x()) / 2)
     path.cubicTo(start + QPointF(offset, 0), end - QPointF(offset, 0), end)
     return path
 

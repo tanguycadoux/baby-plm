@@ -75,16 +75,45 @@ def test_layer_is_the_longest_path() -> None:
     assert [column(layout[ids[x]]) for x in "ABCD"] == [0, 1, 2, 3]
 
 
-def test_fork_and_join_stack_branches_around_the_main_line() -> None:
+def test_fork_and_join_keep_the_main_line_straight() -> None:
     project, ids = build("ABCD", ["AB", "AC", "BD", "CD"])
 
     layout = automatic_layout(project, METRICS)
 
     a, b, c, d = (layout[ids[x]] for x in "ABCD")
     assert column(b) == column(c) == 1
-    assert c.y - b.y == ROW  # stacked, in the order of the project
-    assert a.y == d.y == (b.y + c.y) / 2  # centered on the branches
-    assert min(p.y for p in layout.values()) == 0
+    assert a.y == b.y == d.y == 0  # the first branch goes straight on
+    assert c.y - b.y == ROW  # the next one is stacked below
+
+
+def test_join_does_not_move_its_predecessors() -> None:
+    # A -> B -> C -> D -> E, and X -> Y joining at D.
+    project, ids = build("ABCDEXY", ["AB", "BC", "CD", "DE", "XY", "YD"])
+
+    layout = automatic_layout(project, METRICS)
+
+    assert {layout[ids[x]].y for x in "ABCDE"} == {0}
+    assert {layout[ids[x]].y for x in "XY"} == {ROW}
+
+
+def test_item_without_fork_stays_on_the_row_of_its_predecessor() -> None:
+    # C has a single predecessor B: it stays on B's row, even though its
+    # successor D also comes from Y, below.
+    project, ids = build("ABCDXY", ["AB", "BC", "CD", "XY", "YD"])
+
+    layout = automatic_layout(project, METRICS)
+
+    assert layout[ids["C"]].y == layout[ids["B"]].y
+
+
+def test_long_arrow_keeps_its_lane() -> None:
+    # A -> D spans two layers: B and C, in those layers, leave its lane free.
+    project, ids = build("ABCDXY", ["AD", "XB", "BC", "CD", "YB"])
+
+    layout = automatic_layout(project, METRICS)
+
+    lane = layout[ids["A"]].y
+    assert all(abs(layout[ids[x]].y - lane) >= METRICS.node_height for x in "BC")
 
 
 def test_independent_chains_stay_on_their_own_rows() -> None:
