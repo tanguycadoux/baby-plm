@@ -149,13 +149,14 @@ def _layout_level(
         return _Block()
     blocks = [_layout_item(project, member, metrics) for member in members]
     edges = _acyclic(len(members), _level_edges(project, members))
+    main_edges = _level_main_edges(project, members)
     ranks = _ranks(len(members), edges)
-    layers, links = _with_lanes(ranks, edges)
-    layers = _order_layers(layers, links)
+    layers, links, main = _with_lanes(ranks, edges, main_edges)
+    layers = _order_layers(layers, links, main)
     heights = [block.height for block in blocks]
     lane = metrics.node_height
     heights += [lane] * (sum(map(len, layers)) - len(heights))
-    ys = _place_vertically(layers, links, heights, metrics.row_gap)
+    ys = _place_vertically(layers, links, main, heights, metrics.row_gap)
     layers = [[node for node in layer if node < len(members)] for layer in layers]
     xs = _column_starts(layers, blocks, metrics.column_gap)
     result = _Block()
@@ -178,6 +179,18 @@ def _level_edges(
         for d in project.dependencies
         if d.upstream in index and d.downstream in index
     ]
+
+
+def _level_main_edges(
+    project: Project, members: Sequence[OperationId]
+) -> set[tuple[int, int]]:
+    """Main links between the members, by index."""
+    index = {member: i for i, member in enumerate(members)}
+    return {
+        (index[d.upstream], index[d.downstream])
+        for d in project.main_links
+        if d.upstream in index and d.downstream in index
+    }
 
 
 def _acyclic(count: int, edges: list[tuple[int, int]]) -> list[tuple[int, int]]:
@@ -244,9 +257,12 @@ def _rank(ranks: list[int | None], node: int) -> int:
 
 
 def _with_lanes(
-    ranks: list[int], edges: list[tuple[int, int]]
-) -> tuple[list[list[int]], list[tuple[int, int]]]:
-    """Items of each layer, and the links between consecutive layers.
+    ranks: list[int],
+    edges: list[tuple[int, int]],
+    main_edges: set[tuple[int, int]],
+) -> tuple[list[list[int]], list[tuple[int, int]], set[tuple[int, int]]]:
+    """Items of each layer, the links between consecutive layers, and the
+    links coming from main edges.
 
     Arrows spanning several layers go through virtual items (indices after
     the real ones) in the layers they cross: they count in the ordering, and
@@ -257,8 +273,10 @@ def _with_lanes(
     for node, rank in enumerate(ranks):
         layers[rank].append(node)
     links: list[tuple[int, int]] = []
+    main: set[tuple[int, int]] = set()
     next_virtual = count
     for upstream, downstream in edges:
+        first = len(links)
         previous = upstream
         for rank in range(ranks[upstream] + 1, ranks[downstream]):
             layers[rank].append(next_virtual)
@@ -266,13 +284,21 @@ def _with_lanes(
             previous = next_virtual
             next_virtual += 1
         links.append((previous, downstream))
-    return layers, links
+        if (upstream, downstream) in main_edges:
+            main.update(links[first:])
+    return layers, links, main
 
 
 def _order_layers(
-    layers: list[list[int]], links: list[tuple[int, int]]
+    layers: list[list[int]],
+    links: list[tuple[int, int]],
+    main: set[tuple[int, int]],
 ) -> list[list[int]]:
-    """Items of each layer, top to bottom, with few crossings of the arrows."""
+    """Items of each layer, top to bottom, with few crossings of the arrows.
+
+    Among successors of the same items, the end of a main link comes
+    first, so that it goes straight on while the others are stacked below.
+    """
     above, below = _neighbours(links)
     layers = [list(layer) for layer in layers]
     best = [list(layer) for layer in layers]
@@ -287,7 +313,36 @@ def _order_layers(
         crossings = _crossings(layers, below)
         if crossings < best_crossings:
             best, best_crossings = [list(layer) for layer in layers], crossings
+    _main_first(best, above, below, main)
     return best
+
+
+def _main_first(
+    layers: list[list[int]],
+    above: dict[int, list[int]],
+    below: dict[int, list[int]],
+    main: set[tuple[int, int]],
+) -> None:
+    """Move each end of a main link before the items sharing its predecessors.
+
+    Such items are next to each other in their layer; a move adding
+    crossings further down is undone.
+    """
+    ends = {downstream for _, downstream in main}
+    for layer in layers:
+        for node in [n for n in layer if n in ends]:
+            preds = sorted(above.get(node, []))
+            start = layer.index(node)
+            while start > 0 and sorted(above.get(layer[start - 1], [])) == preds:
+                start -= 1
+            if start == layer.index(node):
+                continue
+            before = list(layer)
+            crossings = _crossings(layers, below)
+            layer.remove(node)
+            layer.insert(start, node)
+            if _crossings(layers, below) > crossings:
+                layer[:] = before
 
 
 def _neighbours(
@@ -357,6 +412,7 @@ def _column_starts(
 def _place_vertically(
     layers: list[list[int]],
     links: list[tuple[int, int]],
+    main: set[tuple[int, int]],
     heights: list[float],
     gap: float,
 ) -> list[float]:
@@ -366,7 +422,7 @@ def _place_vertically(
     chains of items form straight rows; then the rows are stacked as high
     as the items above them in the layers allow.
     """
-    row = _align(layers, links)
+    row = _align(layers, links, main)
     # Item right above each item of a row, in its layer.
     stacked: dict[int, list[tuple[int, int]]] = {}
     for layer in layers:
@@ -399,26 +455,60 @@ def _place_vertically(
     return [top - lowest for top in tops]
 
 
-def _align(layers: list[list[int]], links: list[tuple[int, int]]) -> list[int]:
+def _align(
+    layers: list[list[int]],
+    links: list[tuple[int, int]],
+    main: set[tuple[int, int]],
+) -> list[int]:
     """Row of each item, named by its first item.
 
-    Going down each layer, an item continues the row of its topmost
-    predecessor that still goes on straight, unless that crosses a row
-    continued above it: at a fork, the first successor goes straight on.
-    The rows never cross, so stacking them terminates.
+    Main links are aligned first. Then, going down each layer, an item
+    continues the row of its topmost predecessor that still goes on
+    straight, unless that crosses a row already continued: at a fork, the
+    first successor goes straight on. The rows never cross, so stacking
+    them terminates.
     """
     above, _ = _neighbours(links)
     row = list(range(sum(len(layer) for layer in layers)))
     continued: set[int] = set()
     for upper, lower in pairwise(layers):
-        place = {node: i for i, node in enumerate(upper)}
-        last = -1
-        for node in lower:
-            for index in sorted(place[n] for n in above.get(node, [])):
-                predecessor = upper[index]
-                if index > last and predecessor not in continued:
-                    continued.add(predecessor)
-                    row[node] = row[predecessor]
-                    last = index
-                    break
+        for predecessor, node in _alignments(upper, lower, above, main, continued):
+            row[node] = row[predecessor]
     return row
+
+
+def _alignments(
+    upper: list[int],
+    lower: list[int],
+    above: dict[int, list[int]],
+    main: set[tuple[int, int]],
+    continued: set[int],
+) -> list[tuple[int, int]]:
+    """Pairs of aligned items between two layers, main links first.
+
+    The predecessors chosen are added to ``continued``.
+    """
+    place = {node: i for i, node in enumerate(upper)}
+    chosen: list[tuple[int, int]] = []  # (place in upper, place in lower)
+
+    def free(index: int, at: int) -> bool:
+        return upper[index] not in continued and all(
+            (index - i) * (at - j) > 0 for i, j in chosen
+        )
+
+    def candidates(at: int, main_only: bool) -> list[int]:
+        node = lower[at]
+        return sorted(
+            place[p] for p in above.get(node, []) if not main_only or (p, node) in main
+        )
+
+    for main_only in (True, False):
+        aligned = {at for _, at in chosen}
+        for at in range(len(lower)):
+            if at in aligned:
+                continue
+            index = next((i for i in candidates(at, main_only) if free(i, at)), None)
+            if index is not None:
+                continued.add(upper[index])
+                chosen.append((index, at))
+    return [(upper[index], lower[at]) for index, at in chosen]

@@ -172,6 +172,54 @@ def test_remove_dependency(project: Project) -> None:
     assert project.dependencies == ()
 
 
+def test_main_link_replaces_those_sharing_an_end(project: Project) -> None:
+    a, b, c, d = (add(project, x) for x in "ABCD")
+    links = [Dependency(a.id, b.id), Dependency(c.id, b.id), Dependency(a.id, d.id)]
+    for link in links:
+        project.add_dependency(link)
+    project.set_main_link(links[1], True)
+    project.set_main_link(links[2], True)
+
+    replaced = project.set_main_link(links[0], True)
+
+    assert replaced == (links[1], links[2])
+    assert project.main_links == {links[0]}
+    assert project.set_main_link(links[0], False) == ()
+    assert project.main_links == frozenset()
+
+
+def test_removing_a_dependency_drops_its_main_link(project: Project) -> None:
+    a, b = add(project, "A"), add(project, "B")
+    link = Dependency(a.id, b.id)
+    project.add_dependency(link)
+    project.set_main_link(link, True)
+
+    project.remove_dependency(link)
+    project.add_dependency(link)
+
+    assert not project.is_main_link(link)
+
+
+def test_restoring_an_operation_restores_its_main_links(project: Project) -> None:
+    a, b = add(project, "A"), add(project, "B")
+    link = Dependency(a.id, b.id)
+    project.add_dependency(link)
+    project.set_main_link(link, True)
+
+    removed = project.remove_operation(b.id)
+    assert project.main_links == frozenset()
+    project.restore_operation(removed)
+
+    assert project.is_main_link(link)
+
+
+def test_main_link_of_unknown_dependency_is_rejected(project: Project) -> None:
+    a, b = add(project, "A"), add(project, "B")
+
+    with pytest.raises(UnknownDependencyError):
+        project.set_main_link(Dependency(a.id, b.id), True)
+
+
 def test_remove_unknown_dependency_is_rejected(project: Project) -> None:
     cut = add(project, "Cut")
     weld = add(project, "Weld")

@@ -240,13 +240,40 @@ class RemoveDependency(Command):
     def __init__(self, dependency: Dependency) -> None:
         self._dependency = dependency
         self._index: int | None = None
+        self._main = False
 
     def redo(self, project: Project) -> None:
+        self._main = project.is_main_link(self._dependency)
         self._index = project.remove_dependency(self._dependency)
 
     def undo(self, project: Project) -> None:
         assert self._index is not None, "undo called before redo"
         project.add_dependency(self._dependency, self._index)
+        if self._main:
+            project.set_main_link(self._dependency, True)
+
+
+class SetMainLink(Command):
+    """Mark a dependency as a main link of the layout, or not."""
+
+    def __init__(self, dependency: Dependency, main: bool) -> None:
+        self._dependency = dependency
+        self._new = main
+        self._old = False
+        self._replaced: tuple[Dependency, ...] = ()
+
+    @property
+    def text(self) -> str:
+        return "Définir le lien principal" if self._new else "Retirer le lien principal"
+
+    def redo(self, project: Project) -> None:
+        self._old = project.is_main_link(self._dependency)
+        self._replaced = project.set_main_link(self._dependency, self._new)
+
+    def undo(self, project: Project) -> None:
+        project.set_main_link(self._dependency, self._old)
+        for dependency in self._replaced:
+            project.set_main_link(dependency, True)
 
 
 # Operation types

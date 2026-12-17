@@ -19,6 +19,8 @@ LAYOUT_ROW_GAP = 40.0
 ARROW_SIZE = 10.0
 EDGE_WIDTH = 1.5
 EDGE_SELECTED_WIDTH = 3.0
+EDGE_MAIN_WIDTH = 3.0
+"""Width of a main link of the automatic layout."""
 PORT_LINK_WIDTH = 1.0
 """Width of the dashed links deduced between a group's ports and its children."""
 EDGE_HIT_WIDTH = 12.0

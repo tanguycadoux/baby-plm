@@ -13,6 +13,7 @@ from baby_plm.app.commands import (
     RemoveOperation,
     ReorderOperation,
     SetCollapsed,
+    SetMainLink,
     SetParents,
 )
 from baby_plm.app.undo_stack import UndoStack
@@ -89,8 +90,9 @@ def insert_operation(
 
     ``A -> B`` becomes ``A -> new -> B``: the new operation (default type,
     labelled ``label``, placed at ``position``) is a sibling of A and B,
-    right after A in the insertion order. One history entry, « Insérer une
-    opération ». No cycle can appear, since A -> B was none. Raises
+    right after A in the insertion order. If A -> B was a main link, both
+    new links are. One history entry, « Insérer une opération ». No cycle
+    can appear, since A -> B was none. Raises
     ``UnknownDependencyError`` if the dependency does not exist.
     """
     project = stack.project
@@ -98,6 +100,7 @@ def insert_operation(
         raise UnknownDependencyError(dependency.upstream, dependency.downstream)
     operation = Operation(label)
     index = list(project.operations).index(dependency.upstream) + 1
+    main = project.is_main_link(dependency)
     with stack.macro(INSERT_TEXT):
         stack.push(
             AddOperation(
@@ -110,6 +113,11 @@ def insert_operation(
         stack.push(RemoveDependency(dependency))
         stack.push(AddDependency(Dependency(dependency.upstream, operation.id)))
         stack.push(AddDependency(Dependency(operation.id, dependency.downstream)))
+        if main:
+            stack.push(SetMainLink(Dependency(dependency.upstream, operation.id), True))
+            stack.push(
+                SetMainLink(Dependency(operation.id, dependency.downstream), True)
+            )
     return operation
 
 
@@ -337,6 +345,17 @@ def can_make_group(project: Project, operation_id: OperationId) -> bool:
 def can_ungroup_operation(project: Project, operation_id: OperationId) -> bool:
     """Return whether ``ungroup_operation`` can dissolve this operation."""
     return operation_id in project.operations and project.is_group(operation_id)
+
+
+def set_main_link(stack: UndoStack, dependency: Dependency, main: bool) -> None:
+    """Mark the dependency as a main link of the layout, or not.
+
+    Marking it unmarks, in the same history entry, the main links sharing
+    its upstream or downstream operation. Nothing is recorded if the
+    dependency is already in the requested state.
+    """
+    if stack.project.is_main_link(dependency) != main:
+        stack.push(SetMainLink(dependency, main))
 
 
 def set_group_collapsed(

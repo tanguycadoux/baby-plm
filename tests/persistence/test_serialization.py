@@ -183,6 +183,40 @@ def test_missing_layout_mode_reads_as_manual(project: Project) -> None:
     assert project_from_dict(data).layout_mode is LayoutMode.MANUAL
 
 
+def test_main_links_are_written_in_layout(project: Project) -> None:
+    dependency = project.dependencies[0]
+    project.set_main_link(dependency, True)
+
+    written = project_to_dict(project)["layout"]["main_links"]
+
+    assert written == [
+        {"upstream": str(dependency.upstream), "downstream": str(dependency.downstream)}
+    ]
+
+
+def test_round_trip_keeps_the_main_links(project: Project) -> None:
+    project.set_main_link(project.dependencies[0], True)
+
+    assert_same_project(project_from_dict(project_to_dict(project)), project)
+
+
+def test_missing_main_links_read_as_none(project: Project) -> None:
+    project.set_main_link(project.dependencies[0], True)
+    data = project_to_dict(project)
+    del data["layout"]["main_links"]
+
+    assert project_from_dict(data).main_links == frozenset()
+
+
+def test_main_link_of_an_unknown_dependency_is_rejected(project: Project) -> None:
+    data = project_to_dict(project)
+    first = data["project"]["operations"][0]["id"]
+    data["layout"]["main_links"] = [{"upstream": first, "downstream": first}]
+
+    with pytest.raises(InvalidProjectContentError):
+        project_from_dict(data)
+
+
 def test_round_trip_keeps_everything(project: Project) -> None:
     assert_same_project(project_from_dict(project_to_dict(project)), project)
 

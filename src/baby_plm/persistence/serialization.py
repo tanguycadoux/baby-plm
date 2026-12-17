@@ -5,7 +5,8 @@ number of seconds (``estimated_duration_seconds``), dates as ISO 8601
 strings and ids as UUID strings. Only custom operation types are
 written: built-in ones exist in every project. Node positions and the
 collapsed state of groups live in a separate ``layout`` section, with the
-layout mode: they are presentation data, not business data.
+layout mode and the main links of the automatic layout: they are
+presentation data, not business data.
 """
 
 import math
@@ -56,6 +57,11 @@ def project_to_dict(project: Project) -> JsonObject:
             "mode": project.layout_mode.value,
             "positions": _positions_to_dict(project),
             "collapsed": _collapsed_to_list(project),
+            "main_links": [
+                _dependency_to_dict(d)
+                for d in project.dependencies
+                if d in project.main_links
+            ],
         },
     }
 
@@ -181,8 +187,20 @@ def _build_project(data: JsonObject) -> Project:
         project.move_operation(_parse_id(key), _position_from_json(value, key))
     for value in _get_list(layout, "collapsed", "layout"):
         project.set_collapsed(_parse_id_json(value, "collapsed group"), True)
+    for dependency in _main_links_from_json(layout):
+        project.set_main_link(dependency, True)
     project.layout_mode = _layout_mode_from_json(layout)
     return project
+
+
+def _main_links_from_json(layout: JsonObject) -> list[Dependency]:
+    # Optional: files written before main links existed have none.
+    if "main_links" not in layout:
+        return []
+    return [
+        _dependency_from_dict(item)
+        for item in _get_objects(layout, "main_links", "layout")
+    ]
 
 
 def _layout_mode_from_json(layout: JsonObject) -> LayoutMode:

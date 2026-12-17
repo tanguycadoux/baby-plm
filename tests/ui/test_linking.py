@@ -643,7 +643,11 @@ def test_arrow_menu_inserts_an_operation(
 
     scene.fill_edge_menu(menu, edge, position)
     actions = [a for a in menu.actions() if not a.isSeparator()]
-    assert [a.text() for a in actions] == ["&Insérer une opération", "&Supprimer"]
+    assert [a.text() for a in actions] == [
+        "&Insérer une opération",
+        "&Lien principal",
+        "&Supprimer",
+    ]
     actions[0].trigger()
 
     new = inserted(document, group, PAINT.id)
@@ -709,3 +713,22 @@ def test_insert_key_elsewhere_creates_an_unlinked_operation(
     project = window.document.project
     assert len(project.operations) == 3
     assert project.dependencies == (Dependency(CUT.id, WELD.id),)
+
+
+def test_arrow_menu_marks_the_main_link(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    dependency = Dependency(group, PAINT.id)
+    edge = scene.edge(dependency)
+    menu = QMenu()
+    scene.fill_edge_menu(menu, edge, edge.path().pointAtPercent(0.5))
+    main = next(a for a in menu.actions() if a.text() == "&Lien principal")
+    assert not main.isChecked()
+
+    main.trigger()
+
+    assert document.project.is_main_link(dependency)
+    assert edge.is_main
+    assert document.undo_stack.undo_text == "Définir le lien principal"
+    document.undo_stack.undo()
+    assert not scene.edge(dependency).is_main
