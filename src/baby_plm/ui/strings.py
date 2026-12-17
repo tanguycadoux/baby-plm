@@ -301,11 +301,6 @@ SLIDESHOW_BY_BRANCH = (
 SLIDESHOW_BY_LEVEL = (
     "Par &niveau : les opérations prêtes en même temps sur une même étape"
 )
-SLIDESHOW_TRANSITIONS = "&Transitions animées"
-SLIDESHOW_HELP = (
-    "← → ou Espace : naviguer · Début / Fin : première / dernière étape"
-    " · Échap : quitter"
-)
 SLIDESHOW_BREADCRUMB_SEPARATOR = " \u203a "  # single right-pointing angle
 SLIDESHOW_ERROR_TITLE = "Impossible de lancer le diaporama"
 SLIDESHOW_EMPTY = "Le projet ne contient aucune opération."

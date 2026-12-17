@@ -7,16 +7,25 @@ slideshow is shown (the window is modal).
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from enum import Enum, auto
 from typing import override
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSize, Qt
-from PySide6.QtGui import QKeyEvent, QMouseEvent, QPixmap, QResizeEvent, QWheelEvent
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import (
+    QColor,
+    QKeyEvent,
+    QMouseEvent,
+    QPainter,
+    QPaintEvent,
+    QPen,
+    QPixmap,
+    QResizeEvent,
+    QWheelEvent,
+)
 from PySide6.QtWidgets import (
     QButtonGroup,
-    QCheckBox,
     QDialog,
     QDialogButtonBox,
-    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QRadioButton,
@@ -33,8 +42,10 @@ from baby_plm.domain import (
     Project,
 )
 from baby_plm.ui import strings
+from baby_plm.ui.node_editor.scene import ItemOutline, representatives
 
-TRANSITION_MS = 250
+MINIMAP_SIZE = QSize(360, 220)
+MINIMAP_MARGIN = 12.0
 BACKGROUND = "#1e2228"
 TEXT = "#f0f0f0"
 MUTED = "#9aa3ad"
@@ -50,11 +61,10 @@ class SlideshowOptions:
     """Choices made when starting the slideshow."""
 
     strategy: PresentationStrategy = PresentationStrategy.BY_BRANCH
-    transitions: bool = True
 
 
 class SlideshowOptionsDialog(QDialog):
-    """Asks for the order of the steps and whether to animate transitions."""
+    """Asks for the order of the steps."""
 
     def __init__(self, options: SlideshowOptions, parent: QWidget | None) -> None:
         super().__init__(parent)
@@ -67,8 +77,6 @@ class SlideshowOptionsDialog(QDialog):
         by_branch = options.strategy is PresentationStrategy.BY_BRANCH
         self.by_branch.setChecked(by_branch)
         self.by_level.setChecked(not by_branch)
-        self.transitions = QCheckBox(strings.SLIDESHOW_TRANSITIONS)
-        self.transitions.setChecked(options.transitions)
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -78,8 +86,6 @@ class SlideshowOptionsDialog(QDialog):
         layout.addWidget(QLabel(strings.SLIDESHOW_ORDER))
         layout.addWidget(self.by_branch)
         layout.addWidget(self.by_level)
-        layout.addSpacing(8)
-        layout.addWidget(self.transitions)
         layout.addWidget(buttons)
 
     def options(self) -> SlideshowOptions:
@@ -89,7 +95,7 @@ class SlideshowOptionsDialog(QDialog):
             if self.by_branch.isChecked()
             else PresentationStrategy.BY_LEVEL
         )
-        return SlideshowOptions(strategy, self.transitions.isChecked())
+        return SlideshowOptions(strategy)
 
 
 class SlideshowWindow(QWidget):
@@ -105,7 +111,7 @@ class SlideshowWindow(QWidget):
         project: Project,
         images: Mapping[ImageRef, bytes],
         steps: Sequence[PresentationStep],
-        transitions: bool = True,
+        outlines: Mapping[OperationId, ItemOutline] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent, Qt.WindowType.Window)
@@ -119,25 +125,26 @@ class SlideshowWindow(QWidget):
         self._images = images
         self._steps = tuple(steps)
         self._index = 0
-        self.transitions = transitions
-        self._animation: QPropertyAnimation | None = None
         self.breadcrumb = _label(MUTED, 16)
         self.progress = _label(MUTED, 16)
-        self.progress.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.progress.setWordWrap(False)
+        self.progress.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom
+        )
         self._slide = QWidget()
         self._slide_layout = QHBoxLayout(self._slide)
         self._slide_layout.setSpacing(48)
-        help_label = _label(MUTED, 12)
-        help_label.setText(strings.SLIDESHOW_HELP)
-        help_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        header = QHBoxLayout()
-        header.addWidget(self.breadcrumb, 1)
-        header.addWidget(self.progress)
+        self.minimap = Minimap(project, self._steps, outlines or {})
+        self.minimap.setVisible(bool(outlines))
+        footer = QHBoxLayout()
+        footer.addWidget(self.minimap, 0, Qt.AlignmentFlag.AlignBottom)
+        footer.addStretch(1)
+        footer.addWidget(self.progress, 0, Qt.AlignmentFlag.AlignBottom)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(48, 24, 48, 16)
-        layout.addLayout(header)
+        layout.setContentsMargins(48, 24, 48, 24)
+        layout.addWidget(self.breadcrumb)
         layout.addWidget(self._slide, 1)
-        layout.addWidget(help_label)
+        layout.addLayout(footer)
         self._show_step()
 
     # Navigation
@@ -224,7 +231,7 @@ class SlideshowWindow(QWidget):
         _clear(self._slide_layout)
         for operation_id in step.operation_ids:
             self._slide_layout.addWidget(self._operation_panel(operation_id), 1)
-        self._animate()
+        self.minimap.set_step(self._index)
 
     def _operation_panel(self, operation_id: OperationId) -> QWidget:
         operation = self._project.get_operation(operation_id)
@@ -263,23 +270,143 @@ class SlideshowWindow(QWidget):
         pixmap = QPixmap()
         return pixmap if pixmap.loadFromData(data) else None
 
-    def _animate(self) -> None:
-        """Fade the new step in, if transitions are on."""
-        if self._animation is not None:
-            self._animation.stop()
-            self._animation = None
-        if not self.transitions:
-            self._slide.setGraphicsEffect(None)  # type: ignore[arg-type]
+
+class StepState(Enum):
+    """Where an item of the minimap stands relative to the step shown."""
+
+    PAST = auto()
+    CURRENT = auto()
+    FUTURE = auto()
+
+
+class Minimap(QWidget):
+    """Overview of the node view: the step shown stands out, past ones are greyed.
+
+    Items are drawn from their outlines in the node view. A collapsed
+    group stands for the operations it hides; an expanded group frame is
+    current only on its own introduction step.
+    """
+
+    def __init__(
+        self,
+        project: Project,
+        steps: Sequence[PresentationStep],
+        outlines: Mapping[OperationId, ItemOutline],
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setFixedSize(MINIMAP_SIZE)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._project = project
+        self._outlines = dict(outlines)
+        self._step_of = {
+            o: index for index, step in enumerate(steps) for o in step.operation_ids
+        }
+        shown = representatives(project)
+        self._represented: dict[OperationId, list[OperationId]] = {}
+        for operation_id, item_id in shown.items():
+            if item_id != operation_id or not outlines.get(item_id, _NODE).frame:
+                self._represented.setdefault(item_id, []).append(operation_id)
+        for item_id, outline in self._outlines.items():
+            if outline.frame:
+                self._represented[item_id] = [
+                    item_id,
+                    *project.descendants_of(item_id),
+                ]
+        self._links = {
+            (shown[d.upstream], shown[d.downstream])
+            for d in project.dependencies
+            if shown[d.upstream] != shown[d.downstream]
+        }
+        self._step = 0
+
+    def set_step(self, index: int) -> None:
+        self._step = index
+        self.update()
+
+    def state(self, item_id: OperationId) -> StepState:
+        """State of the item for the step shown."""
+        outline = self._outlines.get(item_id, _NODE)
+        if outline.frame:
+            current = self._step_of.get(item_id) == self._step
+        else:
+            current = any(
+                self._step_of.get(o) == self._step for o in self._represented[item_id]
+            )
+        if current:
+            return StepState.CURRENT
+        if all(
+            self._step_of.get(o, -1) < self._step for o in self._represented[item_id]
+        ):
+            return StepState.PAST
+        return StepState.FUTURE
+
+    @override
+    def paintEvent(self, event: QPaintEvent) -> None:
+        if not self._outlines:
             return
-        effect = QGraphicsOpacityEffect(self._slide)
-        self._slide.setGraphicsEffect(effect)
-        animation = QPropertyAnimation(effect, b"opacity", self)
-        animation.setDuration(TRANSITION_MS)
-        animation.setStartValue(0.0)
-        animation.setEndValue(1.0)
-        animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-        animation.start()
-        self._animation = animation
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(MINIMAP_BACKGROUND))
+        painter.drawRoundedRect(QRectF(self.rect()), 8, 8)
+        bounds = QRectF()
+        for outline in self._outlines.values():
+            bounds = bounds.united(outline.rect)
+        area = QRectF(self.rect()).adjusted(
+            MINIMAP_MARGIN, MINIMAP_MARGIN, -MINIMAP_MARGIN, -MINIMAP_MARGIN
+        )
+        scale = min(area.width() / bounds.width(), area.height() / bounds.height())
+        offset = area.center() - bounds.center() * scale
+        painter.translate(offset)
+        painter.scale(scale, scale)
+        self._paint_links(painter, 1.0 / scale)
+        frames_first = sorted(
+            self._outlines,
+            key=lambda o: (
+                not self._outlines[o].frame,
+                len(self._project.ancestors_of(o)),
+            ),
+        )
+        for item_id in frames_first:
+            self._paint_item(painter, item_id, 1.0 / scale)
+        painter.end()
+
+    def _paint_links(self, painter: QPainter, pixel: float) -> None:
+        painter.setPen(QPen(QColor(MINIMAP_LINK), 1.5 * pixel))
+        for upstream, downstream in self._links:
+            start = self._outlines.get(upstream)
+            end = self._outlines.get(downstream)
+            if start is None or end is None:
+                continue
+            painter.drawLine(
+                QPointF(start.rect.right(), start.rect.center().y()),
+                QPointF(end.rect.left(), end.rect.center().y()),
+            )
+
+    def _paint_item(
+        self, painter: QPainter, item_id: OperationId, pixel: float
+    ) -> None:
+        outline = self._outlines[item_id]
+        fill_name, border = MINIMAP_COLORS[self.state(item_id)]
+        fill = QColor(fill_name)
+        if outline.frame:
+            fill.setAlpha(60)
+        painter.setPen(QPen(QColor(border), 1.5 * pixel))
+        painter.setBrush(fill)
+        radius = 6 * pixel
+        painter.drawRoundedRect(outline.rect, radius, radius)
+
+
+_NODE = ItemOutline(QRectF(), frame=False)
+
+MINIMAP_BACKGROUND = "#272c33"
+MINIMAP_LINK = "#5a636e"
+MINIMAP_COLORS = {
+    StepState.PAST: ("#2c3138", "#454c55"),
+    StepState.CURRENT: (ACCENT, "#ffffff"),
+    StepState.FUTURE: ("#4a5360", "#9aa3ad"),
+}
 
 
 class FittedImage(QLabel):

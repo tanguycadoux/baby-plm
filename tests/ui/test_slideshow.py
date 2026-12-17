@@ -1,6 +1,6 @@
 """Tests for the fullscreen slideshow and its launch from the main window."""
 
-from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
@@ -21,11 +21,13 @@ from baby_plm.domain import (
 )
 from baby_plm.ui import strings
 from baby_plm.ui.main_window import MainWindow
+from baby_plm.ui.node_editor.scene import ItemOutline
 from baby_plm.ui.slideshow import (
     FittedImage,
     SlideshowOptions,
     SlideshowOptionsDialog,
     SlideshowWindow,
+    StepState,
 )
 from tests.app.test_operation_images import png
 from tests.ui.test_main_window import FakePrompts
@@ -53,7 +55,7 @@ def slideshow(
     strategy: PresentationStrategy = PresentationStrategy.BY_BRANCH,
 ) -> SlideshowWindow:
     steps = presentation_order(project, strategy)
-    window = SlideshowWindow(project, images or {}, steps, transitions=False)
+    window = SlideshowWindow(project, images or {}, steps)
     qtbot.addWidget(window)
     window.show()
     return window
@@ -175,31 +177,16 @@ def test_escape_closes_the_slideshow(qtbot: QtBot) -> None:
     assert not window.isVisible()
 
 
-def test_transitions_fade_the_step_in(qtbot: QtBot) -> None:
-    project, _ = chain(2)
-    steps = presentation_order(project, PresentationStrategy.BY_BRANCH)
-    window = SlideshowWindow(project, {}, steps, transitions=True)
-    qtbot.addWidget(window)
-
-    window.next_step()
-
-    assert window._slide.graphicsEffect() is not None
-    window.transitions = False
-    window.previous_step()
-    assert window._slide.graphicsEffect() is None
-
-
 # Options dialog
 
 
 def test_options_dialog_starts_from_the_current_options(qtbot: QtBot) -> None:
-    current = SlideshowOptions(PresentationStrategy.BY_LEVEL, transitions=False)
+    current = SlideshowOptions(PresentationStrategy.BY_LEVEL)
     dialog = SlideshowOptionsDialog(current, None)
     qtbot.addWidget(dialog)
 
     assert dialog.options() == current
     dialog.by_branch.setChecked(True)
-    dialog.transitions.setChecked(True)
     assert dialog.options() == SlideshowOptions()
 
 
@@ -214,7 +201,7 @@ def main_window(qtbot: QtBot, prompts: FakePrompts, project: Project) -> MainWin
 
 def test_slideshow_starts_with_the_chosen_options(qtbot: QtBot) -> None:
     project, _ = chain(3)
-    options = SlideshowOptions(PresentationStrategy.BY_LEVEL, transitions=False)
+    options = SlideshowOptions(PresentationStrategy.BY_LEVEL)
     prompts = FakePrompts(slideshow_options=options)
     window = main_window(qtbot, prompts, project)
 
@@ -223,6 +210,7 @@ def test_slideshow_starts_with_the_chosen_options(qtbot: QtBot) -> None:
     assert window.slideshow is not None
     assert window.slideshow.step_count == 3
     assert window.slideshow.isModal()
+    assert window.slideshow.minimap.isVisibleTo(window.slideshow)
     window.slideshow.close()
     window.slideshow_action.trigger()
     assert prompts.slideshow_questions[-1] == options
@@ -257,3 +245,71 @@ def test_cycle_cannot_be_presented(qtbot: QtBot) -> None:
 
     assert window.slideshow is None
     assert prompts.error_messages == [strings.SLIDESHOW_CYCLE]
+
+
+# Minimap
+
+
+def outlines(
+    project: Project, frames: tuple[OperationId, ...] = ()
+) -> dict[OperationId, ItemOutline]:
+    return {
+        o: ItemOutline(QRectF(i * 200, 0, 180, 64), o in frames)
+        for i, o in enumerate(project.operations)
+    }
+
+
+def test_minimap_greys_past_steps_and_highlights_the_current_one(
+    qtbot: QtBot,
+) -> None:
+    project, ids = chain(3)
+    steps = presentation_order(project, PresentationStrategy.BY_BRANCH)
+    window = SlideshowWindow(project, {}, steps, outlines(project))
+    qtbot.addWidget(window)
+
+    window.next_step()
+
+    states = [window.minimap.state(o) for o in ids]
+    assert states == [StepState.PAST, StepState.CURRENT, StepState.FUTURE]
+    window.grab()  # paints without error
+
+
+def test_minimap_frame_is_current_on_its_introduction_only(qtbot: QtBot) -> None:
+    project = Project("Frame")
+    group = Operation("Body")
+    project.add_operation(group, Position(0, 0))
+    child = Operation("Weld")
+    project.add_operation(child, Position(0, 0), parent=group.id)
+    steps = presentation_order(project, PresentationStrategy.BY_BRANCH)
+    window = SlideshowWindow(project, {}, steps, outlines(project, (group.id,)))
+    qtbot.addWidget(window)
+
+    assert window.minimap.state(group.id) is StepState.CURRENT
+    window.next_step()
+    assert window.minimap.state(group.id) is StepState.FUTURE
+    assert window.minimap.state(child.id) is StepState.CURRENT
+
+
+def test_minimap_collapsed_group_stands_for_its_content(qtbot: QtBot) -> None:
+    project = Project("Frame")
+    group = Operation("Body")
+    project.add_operation(group, Position(0, 0))
+    child = Operation("Weld")
+    project.add_operation(child, parent=group.id)
+    project.set_collapsed(group.id, True)
+    steps = presentation_order(project, PresentationStrategy.BY_BRANCH)
+    shown = {group.id: ItemOutline(QRectF(0, 0, 180, 64), frame=False)}
+    window = SlideshowWindow(project, {}, steps, shown)
+    qtbot.addWidget(window)
+
+    window.next_step()
+
+    assert window.minimap.state(group.id) is StepState.CURRENT
+
+
+def test_minimap_is_hidden_without_outlines(qtbot: QtBot) -> None:
+    project, _ = chain(2)
+
+    window = slideshow(qtbot, project)
+
+    assert not window.minimap.isVisibleTo(window)

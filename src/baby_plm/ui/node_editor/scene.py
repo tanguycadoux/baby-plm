@@ -1,6 +1,7 @@
 """Scene mirroring the open document's operations and dependencies."""
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import override
 
 from PySide6.QtCore import QByteArray, QEvent, QMimeData, QPointF, QRectF, Qt, Signal
@@ -124,6 +125,14 @@ def default_position(index: int) -> Position:
     """Grid position for an operation that was never placed."""
     row, column = divmod(index, style.GRID_COLUMNS)
     return Position(column * style.GRID_SPACING_X, row * style.GRID_SPACING_Y)
+
+
+@dataclass(frozen=True, slots=True)
+class ItemOutline:
+    """Place of an item in the scene: a node, or the frame of an expanded group."""
+
+    rect: QRectF
+    frame: bool
 
 
 def representatives(project: Project) -> dict[OperationId, OperationId]:
@@ -693,6 +702,13 @@ class NodeScene(QGraphicsScene):
         if self._document is None:
             return {}
         return {o: self._position_of(o) for o in self._document.project.operations}
+
+    def item_outlines(self) -> dict[OperationId, ItemOutline]:
+        """Outline of every shown item, in scene coordinates."""
+        return {
+            operation_id: ItemOutline(item.scene_rect(), isinstance(item, GroupFrame))
+            for operation_id, item in self._items.items()
+        }
 
     def _stored_positions(self) -> dict[OperationId, Position]:
         """Stored position of every operation, or its place on the default grid."""

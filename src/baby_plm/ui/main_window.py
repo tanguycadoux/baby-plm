@@ -169,7 +169,11 @@ class MainWindow(QMainWindow):
             )
             return
         slideshow = SlideshowWindow(
-            project, self._document.images, steps, options.transitions, self
+            project,
+            self._document.images,
+            steps,
+            self.node_scene.item_outlines(),
+            self,
         )
         slideshow.destroyed.connect(self._forget_slideshow)
         self.slideshow = slideshow
