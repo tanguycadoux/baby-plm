@@ -9,7 +9,7 @@ from PySide6.QtGui import QAction, QCloseEvent, QCursor, QGuiApplication, QKeySe
 from PySide6.QtWidgets import QMainWindow, QMenu, QWidget
 
 from baby_plm.app import Document, RecentFiles
-from baby_plm.domain import OperationId
+from baby_plm.domain import OperationId, PresentationCycleError, presentation_order
 from baby_plm.persistence import ProjectFileError
 from baby_plm.ui import strings
 from baby_plm.ui.node_editor import NodeScene, NodeView
@@ -26,6 +26,7 @@ from baby_plm.ui.operation_tree import OperationTreeDock
 from baby_plm.ui.operation_types_dialog import OperationTypesDialog
 from baby_plm.ui.prompts import Prompts, QtPrompts, SaveChoice
 from baby_plm.ui.recent_files import RecentFilesMenu, SettingsRecentFilesStore
+from baby_plm.ui.slideshow import SlideshowOptions, SlideshowWindow
 from baby_plm.ui.validation_warnings import ValidationWarningsDock
 
 DEFAULT_SIZE = (1280, 800)
@@ -48,6 +49,8 @@ class MainWindow(QMainWindow):
         self.recent_files = recent_files or RecentFiles(SettingsRecentFilesStore())
         self._document = Document.new()
         self._unsubscribe: Callable[[], None] = lambda: None
+        self._slideshow_options = SlideshowOptions()
+        self.slideshow: SlideshowWindow | None = None
         self.node_scene = NodeScene(self)
         self.node_view = NodeView(self.node_scene, self)
         self.setCentralWidget(self.node_view)
@@ -142,6 +145,43 @@ class MainWindow(QMainWindow):
         self.operation_details.show_operations(operation_ids)
         self.node_view.show_selection()
 
+    # Presentation
+
+    def start_slideshow(self) -> None:
+        """Ask for the slideshow options, then present the project fullscreen."""
+        options = self._prompts.ask_slideshow_options(self._slideshow_options)
+        if options is None:
+            return
+        self._slideshow_options = options
+        project = self._document.project
+        try:
+            steps = presentation_order(
+                project, options.strategy, self.node_scene.displayed_positions()
+            )
+        except PresentationCycleError:
+            self._prompts.show_error(
+                strings.SLIDESHOW_ERROR_TITLE, strings.SLIDESHOW_CYCLE
+            )
+            return
+        if not steps:
+            self._prompts.show_error(
+                strings.SLIDESHOW_ERROR_TITLE, strings.SLIDESHOW_EMPTY
+            )
+            return
+        slideshow = SlideshowWindow(
+            project,
+            self._document.images,
+            steps,
+            self.node_scene.item_outlines(),
+            self,
+        )
+        slideshow.destroyed.connect(self._forget_slideshow)
+        self.slideshow = slideshow
+        slideshow.showFullScreen()
+
+    def _forget_slideshow(self) -> None:
+        self.slideshow = None
+
     # Qt events
 
     @override
@@ -180,6 +220,10 @@ class MainWindow(QMainWindow):
         self._create_view_actions()
         self.operation_types_action = QAction(strings.ACTION_OPERATION_TYPES, self)
         self.operation_types_action.triggered.connect(self.edit_operation_types)
+        self.slideshow_action = self._action(
+            strings.ACTION_SLIDESHOW, QKeySequence(Qt.Key.Key_F5)
+        )
+        self.slideshow_action.triggered.connect(self.start_slideshow)
 
     def _create_editing_actions(self) -> None:
         """Actions on the node editor, active while it has the focus."""
@@ -284,6 +328,8 @@ class MainWindow(QMainWindow):
         project_menu.addAction(self.operation_types_action)
         self.arrange_menu = self._menu(strings.MENU_ARRANGE)
         self.arrange_menu.aboutToShow.connect(self._fill_arrange_menu)
+        presentation_menu = self._menu(strings.MENU_PRESENTATION)
+        presentation_menu.addAction(self.slideshow_action)
         view_menu = self._menu(strings.MENU_VIEW)
         view_menu.addActions([self.zoom_in_action, self.zoom_out_action])
         view_menu.addSeparator()

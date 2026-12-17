@@ -7,6 +7,7 @@ from typing import Protocol
 from PySide6.QtWidgets import QFileDialog, QMessageBox, QWidget
 
 from baby_plm.ui import strings
+from baby_plm.ui.slideshow import SlideshowOptions, SlideshowOptionsDialog
 
 
 class SaveChoice(Enum):
@@ -29,6 +30,10 @@ class Prompts(Protocol):
     def ask_image_paths(self) -> list[Path]: ...
 
     def show_error(self, title: str, message: str) -> None: ...
+
+    def ask_slideshow_options(
+        self, current: SlideshowOptions
+    ) -> SlideshowOptions | None: ...
 
 
 class QtPrompts:
@@ -70,6 +75,14 @@ class QtPrompts:
 
     def show_error(self, title: str, message: str) -> None:
         QMessageBox.critical(self._parent, title, message)
+
+    def ask_slideshow_options(
+        self, current: SlideshowOptions
+    ) -> SlideshowOptions | None:
+        dialog = SlideshowOptionsDialog(current, self._parent)
+        if dialog.exec() != SlideshowOptionsDialog.DialogCode.Accepted:
+            return None
+        return dialog.options()
 
 
 def build_save_changes_box(parent: QWidget, document_name: str) -> QMessageBox:

@@ -287,3 +287,35 @@ def warning_text(warning: ValidationWarning) -> str:
 
 def _operation_name(operation: WarnedOperation) -> str:
     return f"{operation.type_prefix} {operation.label}"
+
+
+# Presentation
+MENU_PRESENTATION = "Pré&sentation"
+ACTION_SLIDESHOW = "&Diaporama…"
+SLIDESHOW_TITLE = "Diaporama"
+SLIDESHOW_OPTIONS_TITLE = "Lancer le diaporama"
+SLIDESHOW_ORDER = "Ordre des étapes :"
+SLIDESHOW_BY_BRANCH = (
+    "Par &branche : chaque branche jusqu'à sa jonction, une opération par étape"
+)
+SLIDESHOW_BY_LEVEL = (
+    "Par &niveau : les opérations prêtes en même temps sur une même étape"
+)
+SLIDESHOW_BREADCRUMB_SEPARATOR = " \u203a "  # single right-pointing angle
+SLIDESHOW_ERROR_TITLE = "Impossible de lancer le diaporama"
+SLIDESHOW_EMPTY = "Le projet ne contient aucune opération."
+SLIDESHOW_CYCLE = (
+    "Les dépendances forment un cycle : aucun ordre de présentation n'est"
+    " possible. Corrigez d'abord les avertissements."
+)
+
+
+def slideshow_progress(position: int, count: int) -> str:
+    """Progress through the slideshow, e.g. « 3 / 12 »."""
+    return f"{position} / {count}"
+
+
+def slideshow_group_kind(type_name: str, count: int) -> str:
+    """Kind line of a group slide, e.g. « Assemblage · groupe de 3 opérations »."""
+    operations = "opération" if count == 1 else "opérations"
+    return f"{type_name} · groupe de {count} {operations}"

@@ -636,6 +636,31 @@ part :
 
 Les cycles étant interdits dans l'éditeur, l'ordre existe toujours.
 
+### Diaporama
+
+- Menu **Présentation › Diaporama…** (F5) : une boîte demande la stratégie
+  d'ordre (choix gardé pour le lancement suivant), puis
+  `ui.slideshow.SlideshowWindow` s'ouvre en plein écran. Elle est modale :
+  le projet n'est pas modifié pendant la présentation.
+- Chaque étape affiche, pour chacune de ses opérations, le type (et, pour un
+  groupe, son nombre d'opérations), le libellé, la description et les
+  images, qui prennent toute la hauteur restante. Thème clair, sur fond
+  gris. En haut : le fil d'Ariane des groupes englobants ; en bas à droite :
+  le numéro de l'étape (n / N).
+- En haut à droite, à côté du titre, une **minimap** reprend la vue nodale
+  (`NodeScene.item_outlines`) : l'étape affichée ressort, les nœuds déjà
+  présentés sont grisés. Un groupe replié représente son contenu ; le cadre
+  d'un groupe déplié n'est en cours que sur son étape d'introduction et
+  n'est grisé qu'une fois tout son contenu présenté.
+- Pas de transition entre les étapes, ni d'aide à la navigation à l'écran.
+- Navigation : flèches, Espace, Page préc. / suiv., Début / Fin, Échap pour
+  quitter ; clic gauche ou molette vers le bas pour avancer, clic droit ou
+  molette vers le haut pour reculer.
+- Les positions de départage sont celles affichées par la vue nodale
+  (`NodeScene.displayed_positions`), en disposition manuelle comme
+  automatique. Un projet vide ou un cycle empêche le lancement, avec un
+  message.
+
 ### Alignement et répartition
 
 - Menu **Disposition** (et sous-menu du menu contextuel d'un nœud) : aligner à
