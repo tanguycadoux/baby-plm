@@ -453,9 +453,13 @@ class CameraTourWindow(QGraphicsView):
         if project.is_group(operation_id):
             count = len(project.children_of(operation_id))
             kind = strings.slideshow_group_kind(kind, count)
-        ref = cover_image(project, operation_id)
-        pixmap = self._pixmap(ref) if ref is not None else None
+        pixmap = self.card_image(operation_id)
         return _Card(kind, operation.label, pixmap, width, max_height, self.font())
+
+    def card_image(self, operation_id: OperationId) -> QPixmap | None:
+        """Image shown on the card of the operation, if any."""
+        ref = cover_image(self._project, operation_id)
+        return self._pixmap(ref) if ref is not None else None
 
     def _pixmap(self, ref: ImageRef) -> QPixmap | None:
         if ref not in self._pixmaps:

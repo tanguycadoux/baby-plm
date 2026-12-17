@@ -394,6 +394,20 @@ def test_presentation_menu_starts_the_tour(qtbot: QtBot, document: Document) -> 
     tour_window.close()
 
 
+def test_tour_from_the_menu_shows_the_images_on_its_card(
+    qtbot: QtBot, document: Document
+) -> None:
+    add_operation_images(document, DRILL.id, [png(255)])
+    window, _ = launch(qtbot, document)
+
+    window.camera_tour_action.trigger()
+
+    tour_window = window.camera_tour
+    assert tour_window is not None
+    assert tour_window.card_image(DRILL.id) is not None
+    tour_window.close()
+
+
 def test_cancelled_options_start_nothing(qtbot: QtBot, document: Document) -> None:
     window, prompts = launch(qtbot, document)
     prompts.camera_tour_options = None

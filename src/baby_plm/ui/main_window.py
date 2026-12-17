@@ -189,7 +189,13 @@ class MainWindow(QMainWindow):
         steps = self._presentation_steps(options, strings.CAMERA_TOUR_ERROR_TITLE)
         if steps is None:
             return
-        tour = CameraTourWindow(self.node_scene, self._document.project, steps, self)
+        tour = CameraTourWindow(
+            self.node_scene,
+            self._document.project,
+            steps,
+            self,
+            images=self._document.images,
+        )
         tour.destroyed.connect(self._forget_camera_tour)
         self.camera_tour = tour
         tour.showFullScreen()
