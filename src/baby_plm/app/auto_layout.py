@@ -3,8 +3,12 @@
 The nodes are placed in layers, from left to right along the dependencies:
 the layer of an item is the length of the longest path leading to it.
 Parallel branches are stacked vertically, in an order limiting the
-crossings of the arrows (barycenter heuristic), and each item is moved
-toward its neighbours so that chains stay straight.
+crossings of the arrows (barycenter heuristic). An item continues the row
+of its predecessor, so that the line only changes at a fork: the first
+successor goes straight on, the next ones are stacked below. At a join,
+the item continues the row of its topmost predecessor. Arrows spanning
+several layers keep a lane of their own, so that they do not pass behind
+an item.
 
 Expanded groups are laid out recursively: their content is arranged
 inside the frame, and the frame is one block at its own level. The sizes
@@ -24,8 +28,6 @@ from baby_plm.domain import LayoutMode, OperationId, Position, Project
 ORGANIZE_TEXT = "Organiser"
 ORDERING_SWEEPS = 8
 """Most down-and-up passes reordering the layers to remove crossings."""
-PLACEMENT_SWEEPS = 2
-"""Down-and-up passes moving items toward their neighbours."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,9 +150,13 @@ def _layout_level(
     blocks = [_layout_item(project, member, metrics) for member in members]
     edges = _acyclic(len(members), _level_edges(project, members))
     ranks = _ranks(len(members), edges)
-    layers = _order_layers(ranks, edges)
+    layers, links = _with_lanes(ranks, edges)
+    layers = _order_layers(layers, links)
     heights = [block.height for block in blocks]
-    ys = _place_vertically(layers, edges, heights, metrics.row_gap)
+    lane = metrics.node_height
+    heights += [lane] * (sum(map(len, layers)) - len(heights))
+    ys = _place_vertically(layers, links, heights, metrics.row_gap)
+    layers = [[node for node in layer if node < len(members)] for layer in layers]
     xs = _column_starts(layers, blocks, metrics.column_gap)
     result = _Block()
     for index, block in enumerate(blocks):
@@ -251,16 +257,17 @@ def _rank(ranks: list[int | None], node: int) -> int:
 # Ordering of the layers
 
 
-def _order_layers(ranks: list[int], edges: list[tuple[int, int]]) -> list[list[int]]:
-    """Items of each layer, top to bottom, with few crossings of the arrows.
+def _with_lanes(
+    ranks: list[int], edges: list[tuple[int, int]]
+) -> tuple[list[list[int]], list[tuple[int, int]]]:
+    """Items of each layer, and the links between consecutive layers.
 
     Arrows spanning several layers go through virtual items (indices after
-    the real ones) in the layers they cross, so that they count in the
-    ordering; the virtual items are left out of the result.
+    the real ones) in the layers they cross: they count in the ordering, and
+    keep a lane free in the placement.
     """
     count = len(ranks)
-    layer_count = max(ranks) + 1
-    layers: list[list[int]] = [[] for _ in range(layer_count)]
+    layers: list[list[int]] = [[] for _ in range(max(ranks) + 1)]
     for node, rank in enumerate(ranks):
         layers[rank].append(node)
     links: list[tuple[int, int]] = []
@@ -273,24 +280,40 @@ def _order_layers(ranks: list[int], edges: list[tuple[int, int]]) -> list[list[i
             previous = next_virtual
             next_virtual += 1
         links.append((previous, downstream))
-    above: dict[int, list[int]] = {}
-    below: dict[int, list[int]] = {}
-    for upstream, downstream in links:
-        below.setdefault(upstream, []).append(downstream)
-        above.setdefault(downstream, []).append(upstream)
+    return layers, links
+
+
+def _order_layers(
+    layers: list[list[int]], links: list[tuple[int, int]]
+) -> list[list[int]]:
+    """Items of each layer, top to bottom, with few crossings of the arrows."""
+    above, below = _neighbours(links)
+    layers = [list(layer) for layer in layers]
     best = [list(layer) for layer in layers]
     best_crossings = _crossings(best, below)
     for _ in range(ORDERING_SWEEPS):
         if best_crossings == 0:
             break
-        for index in range(1, layer_count):
+        for index in range(1, len(layers)):
             _sort_by_barycenter(layers[index], layers[index - 1], above)
-        for index in range(layer_count - 2, -1, -1):
+        for index in range(len(layers) - 2, -1, -1):
             _sort_by_barycenter(layers[index], layers[index + 1], below)
         crossings = _crossings(layers, below)
         if crossings < best_crossings:
             best, best_crossings = [list(layer) for layer in layers], crossings
-    return [[node for node in layer if node < count] for layer in best]
+    return best
+
+
+def _neighbours(
+    links: list[tuple[int, int]],
+) -> tuple[dict[int, list[int]], dict[int, list[int]]]:
+    """Items linked to each item, in the previous and in the next layer."""
+    above: dict[int, list[int]] = {}
+    below: dict[int, list[int]] = {}
+    for upstream, downstream in links:
+        below.setdefault(upstream, []).append(downstream)
+        above.setdefault(downstream, []).append(upstream)
+    return above, below
 
 
 def _sort_by_barycenter(
@@ -347,72 +370,69 @@ def _column_starts(
 
 def _place_vertically(
     layers: list[list[int]],
-    edges: list[tuple[int, int]],
+    links: list[tuple[int, int]],
     heights: list[float],
     gap: float,
 ) -> list[float]:
     """Top edge of each item, keeping the order of the layers.
 
-    The layers start centered on a common line. Each item is then pulled
-    toward the mean height of its neighbours in the previous layers (down
-    the layers) and the next ones (back up), without overlapping its
-    neighbours in its own layer.
+    Each item is aligned (centered) on one of its predecessors, so that
+    chains of items form straight rows; then the rows are stacked as high
+    as the items above them in the layers allow.
     """
-    above: dict[int, list[int]] = {}
-    below: dict[int, list[int]] = {}
-    for upstream, downstream in edges:
-        below.setdefault(upstream, []).append(downstream)
-        above.setdefault(downstream, []).append(upstream)
-    tops = [0.0] * len(heights)
-    tallest = max(_stack_height(layer, heights, gap) for layer in layers)
+    row = _align(layers, links)
+    # Item right above each item of a row, in its layer.
+    stacked: dict[int, list[tuple[int, int]]] = {}
     for layer in layers:
-        y = (tallest - _stack_height(layer, heights, gap)) / 2
+        for over, node in pairwise(layer):
+            stacked.setdefault(row[node], []).append((over, node))
+    centers: dict[int, float] = {}
+    for layer in layers:
         for node in layer:
-            tops[node] = y
-            y += heights[node] + gap
-    for _ in range(PLACEMENT_SWEEPS):
-        for layer in layers[1:]:
-            _pull_toward(layer, above, tops, heights, gap)
-        for layer in reversed(layers[:-1]):
-            _pull_toward(layer, below, tops, heights, gap)
+            pending = [row[node]]
+            while pending:
+                current = pending[-1]
+                waiting = [
+                    row[over]
+                    for over, _ in stacked.get(current, [])
+                    if row[over] not in centers
+                ]
+                if waiting:
+                    pending.extend(waiting)
+                    continue
+                pending.pop()
+                centers[current] = max(
+                    (
+                        centers[row[over]] + (heights[over] + heights[node]) / 2 + gap
+                        for over, node in stacked.get(current, [])
+                    ),
+                    default=0.0,
+                )
+    tops = [centers[row[node]] - heights[node] / 2 for node in range(len(heights))]
     lowest = min(tops)
     return [top - lowest for top in tops]
 
 
-def _stack_height(layer: list[int], heights: list[float], gap: float) -> float:
-    return sum(heights[node] for node in layer) + gap * (len(layer) - 1)
+def _align(layers: list[list[int]], links: list[tuple[int, int]]) -> list[int]:
+    """Row of each item, named by its first item.
 
-
-def _pull_toward(
-    layer: list[int],
-    neighbours: dict[int, list[int]],
-    tops: list[float],
-    heights: list[float],
-    gap: float,
-) -> None:
-    """Move the items of a layer toward the middle of their neighbours.
-
-    The items are stacked in order, each at its wanted place or just below
-    the previous one; then the layer is shifted as a whole so that, on
-    average, the items are where they want to be.
+    Going down each layer, an item continues the row of its topmost
+    predecessor that still goes on straight, unless that crosses a row
+    continued above it: at a fork, the first successor goes straight on.
+    The rows never cross, so stacking them terminates.
     """
-
-    def middle(node: int) -> float:
-        return tops[node] + heights[node] / 2
-
-    wanted: list[float] = []
-    for node in layer:
-        around = neighbours.get(node, [])
-        if around:
-            center = sum(middle(n) for n in around) / len(around)
-            wanted.append(center - heights[node] / 2)
-        else:
-            wanted.append(tops[node])
-    placed: list[float] = []
-    for i, top in enumerate(wanted):
-        if placed:
-            top = max(top, placed[-1] + heights[layer[i - 1]] + gap)
-        placed.append(top)
-    shift = sum(w - p for w, p in zip(wanted, placed, strict=True)) / len(layer)
-    for node, top in zip(layer, placed, strict=True):
-        tops[node] = top + shift
+    above, _ = _neighbours(links)
+    row = list(range(sum(len(layer) for layer in layers)))
+    continued: set[int] = set()
+    for upper, lower in pairwise(layers):
+        place = {node: i for i, node in enumerate(upper)}
+        last = -1
+        for node in lower:
+            for index in sorted(place[n] for n in above.get(node, [])):
+                predecessor = upper[index]
+                if index > last and predecessor not in continued:
+                    continued.add(predecessor)
+                    row[node] = row[predecessor]
+                    last = index
+                    break
+    return row

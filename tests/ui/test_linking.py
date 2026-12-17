@@ -17,7 +17,7 @@ from baby_plm.app import (
 from baby_plm.domain import Dependency, Operation, OperationId, Position
 from baby_plm.ui.main_window import MainWindow
 from baby_plm.ui.node_editor import NodeScene, NodeView, style
-from baby_plm.ui.node_editor.edge_item import arrow_head
+from baby_plm.ui.node_editor.edge_item import MAX_BEND_WIDTH, arrow_head, link_path
 from baby_plm.ui.node_editor.operation_item import (
     LinkHighlight,
     OperationItem,
@@ -431,7 +431,7 @@ def test_frame_ports_follow_its_size(
 def curve_ends(path: QPainterPath) -> tuple[QPointF, QPointF]:
     """Start and end of the Bézier curve of an arrow (before its head)."""
     start = path.elementAt(0)
-    end = path.elementAt(3)  # moveTo, then cubicTo: two controls and the end
+    end = path.elementAt(path.elementCount() - 1)
     return QPointF(start.x, start.y), QPointF(end.x, end.y)
 
 
@@ -579,3 +579,15 @@ def test_delete_action_follows_arrow_selection(qtbot: QtBot) -> None:
     assert window.delete_action.isEnabled()
     window.delete_action.trigger()
     assert window.document.project.dependencies == ()
+
+
+def test_long_link_goes_straight_along_its_row_before_bending() -> None:
+    start, end = QPointF(0, 100), QPointF(3 * MAX_BEND_WIDTH, 0)
+
+    path = link_path(start, end)
+
+    bend_start = QPointF(end.x() - MAX_BEND_WIDTH, start.y())
+    assert path.pointAtPercent(0.1).y() == pytest.approx(start.y())
+    assert path.elementAt(1).x == pytest.approx(bend_start.x())
+    assert path.elementAt(1).y == pytest.approx(bend_start.y())
+    assert path.currentPosition() == end
