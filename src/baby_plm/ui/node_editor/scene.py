@@ -27,6 +27,7 @@ from baby_plm.app import (
     Box,
     Distribution,
     Document,
+    GroupingRefusal,
     LayoutMetrics,
     Offset,
     add_to_group,
@@ -47,6 +48,7 @@ from baby_plm.app import (
     duplicate_operations,
     encode_clipboard,
     group_operations,
+    group_refusal,
     groups_to_link_instead,
     link_operations,
     link_refusal,
@@ -61,6 +63,7 @@ from baby_plm.app import (
     set_operations_type,
     ungroup_operation,
     ungroup_operations,
+    ungroup_refusal,
     validation_warnings,
 )
 from baby_plm.domain import (
@@ -831,6 +834,26 @@ class NodeScene(QGraphicsScene):
         group = group_operations(self._document.undo_stack, operation_ids)
         self.select_operations([group.id])
 
+    def group_action_text(self, operation_ids: list[OperationId]) -> str:
+        """« Grouper », with the reason when lifting the links would loop."""
+        refused = (
+            self._document is not None
+            and group_refusal(self._document.project, operation_ids)
+            is GroupingRefusal.CYCLE
+        )
+        reason = strings.GROUP_CYCLE if refused else ""
+        return strings.with_reason(strings.ACTION_GROUP, reason)
+
+    def ungroup_action_text(self, operation_ids: list[OperationId]) -> str:
+        """« Dégrouper », with the reason when lifting the links would loop."""
+        refused = (
+            self._document is not None
+            and ungroup_refusal(self._document.project, operation_ids)
+            is GroupingRefusal.CYCLE
+        )
+        reason = strings.UNGROUP_CYCLE if refused else ""
+        return strings.with_reason(strings.ACTION_UNGROUP, reason)
+
     def can_ungroup_selection(self) -> bool:
         return self.can_ungroup(self.selected_operation_ids())
 
@@ -1237,11 +1260,11 @@ class NodeScene(QGraphicsScene):
         """
         self._add_clipboard_actions(menu, operation_ids, paste_at)
         menu.addSeparator()
-        group = menu.addAction(strings.ACTION_GROUP)
+        group = menu.addAction(self.group_action_text(operation_ids))
         group.setShortcut(GROUP_SHORTCUT)
         group.setEnabled(self.can_group(operation_ids))
         group.triggered.connect(lambda: self.group(operation_ids))
-        ungroup = menu.addAction(strings.ACTION_UNGROUP)
+        ungroup = menu.addAction(self.ungroup_action_text(operation_ids))
         ungroup.setShortcut(UNGROUP_SHORTCUT)
         ungroup.setEnabled(self.can_ungroup(operation_ids))
         ungroup.triggered.connect(lambda: self.ungroup(operation_ids))

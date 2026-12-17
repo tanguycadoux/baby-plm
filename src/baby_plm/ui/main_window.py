@@ -316,8 +316,11 @@ class MainWindow(QMainWindow):
         can_copy = self.node_scene.can_copy_selection()
         for action in (self.cut_action, self.copy_action, self.duplicate_action):
             action.setEnabled(can_copy)
+        selection = self.node_scene.selected_operation_ids()
         self.group_action.setEnabled(self.node_scene.can_group_selection())
+        self.group_action.setText(self.node_scene.group_action_text(selection))
         self.ungroup_action.setEnabled(self.node_scene.can_ungroup_selection())
+        self.ungroup_action.setText(self.node_scene.ungroup_action_text(selection))
 
     def _refresh_paste_action(self) -> None:
         self.paste_action.setEnabled(self.node_scene.can_paste())

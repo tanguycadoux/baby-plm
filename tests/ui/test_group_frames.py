@@ -488,3 +488,42 @@ def test_group_frame_and_collapsed_node_show_a_cover(
     inherited = scene.node(group).cover
     assert inherited is not None
     assert inherited.cacheKey() != own.cacheKey()
+
+
+# Links lifted to the group
+
+
+def test_ungroup_lifts_the_links_to_the_group(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    select(scene, WELD.id)
+    assert scene.can_ungroup_selection()
+
+    scene.ungroup_selection()
+
+    assert Dependency(group, WELD.id) in document.project.dependencies
+    assert scene.edge(Dependency(group, WELD.id)).source is scene.frame(group)
+
+
+def test_ungroup_refused_in_the_middle_of_a_chain_says_why(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    bend = Operation("Bend")
+    stack = document.undo_stack
+    stack.push(AddOperation(bend, Position(600, 0), parent=group))
+    stack.push(AddDependency(Dependency(WELD.id, bend.id)))
+
+    assert not scene.can_ungroup([WELD.id])
+    assert scene.ungroup_action_text([WELD.id]) == (
+        "&Dégrouper (opération au milieu d'une chaîne du groupe : créerait une boucle)"
+    )
+    assert scene.ungroup_action_text([CUT.id]) == "&Dégrouper"
+
+
+def test_group_refused_for_a_loop_says_why(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    assert not scene.can_group([DRILL.id, PAINT.id])
+    assert scene.group_action_text([DRILL.id, PAINT.id]) == (
+        "&Grouper (ses liaisons, remontées au groupe, créeraient une boucle)"
+    )

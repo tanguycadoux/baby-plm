@@ -165,34 +165,20 @@ def _layout_level(
 def _level_edges(
     project: Project, members: Sequence[OperationId]
 ) -> list[tuple[int, int]]:
-    """Dependencies between the members, by index, without duplicates.
-
-    A dependency from or to an operation nested in a member counts for the
-    member; dependencies leaving the level, or inside one member, are left
-    out.
-    """
+    """Dependencies between the members (siblings), by index."""
     index = {member: i for i, member in enumerate(members)}
-
-    def member_of(operation_id: OperationId) -> int | None:
-        for candidate in (operation_id, *project.ancestors_of(operation_id)):
-            if candidate in index:
-                return index[candidate]
-        return None
-
-    edges: dict[tuple[int, int], None] = {}
-    for dependency in project.dependencies:
-        upstream = member_of(dependency.upstream)
-        downstream = member_of(dependency.downstream)
-        if upstream is not None and downstream is not None and upstream != downstream:
-            edges[upstream, downstream] = None
-    return list(edges)
+    return [
+        (index[d.upstream], index[d.downstream])
+        for d in project.dependencies
+        if d.upstream in index and d.downstream in index
+    ]
 
 
 def _acyclic(count: int, edges: list[tuple[int, int]]) -> list[tuple[int, int]]:
     """Edges without those closing a cycle (back edges of a depth-first search).
 
-    Cycles cannot come from the dependencies themselves, but crossed links
-    between computed groups make one at the level of the groups.
+    The view refuses to create cycles, but a file may hold some (crossed
+    links between subgroups, lifted by the migration of an older format).
     """
     successors: list[list[int]] = [[] for _ in range(count)]
     for upstream, downstream in edges:

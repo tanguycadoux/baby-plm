@@ -6,17 +6,20 @@ from baby_plm.app import (
     AddDependency,
     AddOperation,
     GroupingError,
+    GroupingRefusal,
     UndoStack,
     can_group_operations,
     can_ungroup_operation,
     can_ungroup_operations,
     create_operation,
     group_operations,
+    group_refusal,
     move_operations,
     remove_operations,
     set_group_collapsed,
     ungroup_operation,
     ungroup_operations,
+    ungroup_refusal,
 )
 from baby_plm.domain import (
     ASSEMBLY,
@@ -156,24 +159,88 @@ def test_group_keeps_links_between_grouped_operations(linked: UndoStack) -> None
     assert snapshot(stack.project) == before
 
 
-def test_group_refuses_operations_linked_to_the_outside(linked: UndoStack) -> None:
+def test_group_lifts_links_with_the_outside(linked: UndoStack) -> None:
+    stack = linked
+    before = snapshot(stack.project)
+
+    group = group_operations(stack, [CUT.id, WELD.id])
+
+    assert stack.project.dependencies == (
+        Dependency(CUT.id, WELD.id),
+        Dependency(group.id, PAINT.id),
+    )
+    assert stack.undo_text == "Grouper les opérations"
+    after = snapshot(stack.project)
+    stack.undo()
+    assert snapshot(stack.project) == before
+    stack.redo()
+    assert snapshot(stack.project) == after
+
+
+def test_group_lifts_links_without_duplicates(linked: UndoStack) -> None:
+    stack = linked
+    stack.push(AddDependency(Dependency(CUT.id, PAINT.id)))
+
+    group = group_operations(stack, [CUT.id, WELD.id])
+
+    assert stack.project.dependencies == (
+        Dependency(CUT.id, WELD.id),
+        Dependency(group.id, PAINT.id),
+    )
+
+
+def test_group_refuses_a_cycle_through_the_group(linked: UndoStack) -> None:
     stack = linked
 
-    assert not can_group_operations(stack.project, [CUT.id, WELD.id])
+    assert group_refusal(stack.project, [CUT.id, PAINT.id]) is GroupingRefusal.CYCLE
+    assert not can_group_operations(stack.project, [CUT.id, PAINT.id])
     with pytest.raises(GroupingError):
-        group_operations(stack, [CUT.id, WELD.id])
+        group_operations(stack, [CUT.id, PAINT.id])
     assert stack.is_clean
 
 
-def test_ungroup_refuses_operations_linked_inside(linked: UndoStack) -> None:
+def test_group_refusal_of_invalid_selections(stack: UndoStack) -> None:
+    project = stack.project
+
+    assert group_refusal(project, []) is GroupingRefusal.INVALID
+    assert group_refusal(project, [Operation("Unknown").id]) is (
+        GroupingRefusal.INVALID
+    )
+    assert group_refusal(project, [CUT.id, WELD.id]) is None
+
+
+def test_ungroup_lifts_links_with_siblings_left_in_the_group(
+    linked: UndoStack,
+) -> None:
+    stack = linked
+    group = group_operations(stack, [CUT.id, WELD.id, PAINT.id])
+    before = snapshot(stack.project)
+
+    ungroup_operations(stack, [CUT.id])
+    ungroup_operations(stack, [PAINT.id])
+
+    assert stack.project.dependencies == (
+        Dependency(CUT.id, group.id),
+        Dependency(group.id, PAINT.id),
+    )
+    stack.undo()
+    stack.undo()
+    assert snapshot(stack.project) == before
+
+
+def test_ungroup_refuses_an_operation_in_the_middle_of_a_chain(
+    linked: UndoStack,
+) -> None:
     stack = linked
     group_operations(stack, [CUT.id, WELD.id, PAINT.id])
     stack.set_clean()
 
+    assert ungroup_refusal(stack.project, [WELD.id]) is GroupingRefusal.CYCLE
     assert not can_ungroup_operations(stack.project, [WELD.id])
     with pytest.raises(GroupingError):
         ungroup_operations(stack, [WELD.id])
     assert can_ungroup_operations(stack.project, [CUT.id, WELD.id, PAINT.id])
+    assert ungroup_refusal(stack.project, [CUT.id]) is None
     assert stack.is_clean
 
 

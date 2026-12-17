@@ -149,6 +149,11 @@ def window_title(document_name: str) -> str:
     return f"{document_name}[*] - {APP_NAME}"
 
 
+def with_reason(action: str, reason: str) -> str:
+    """Label of a refused action with its reason, e.g. « Grouper (…) »."""
+    return f"{action} ({reason})" if reason else action
+
+
 def with_command(action: str, command_text: str) -> str:
     """Undo/redo label naming the command, e.g. « Annuler Déplacer… »."""
     return f"{action} {command_text}" if command_text else action
@@ -226,9 +231,14 @@ ADD_TO_GROUP_REFUSALS = {
     AddToGroupRefusal.ALREADY_INSIDE: "Ces opérations sont déjà dans ce groupe",
     AddToGroupRefusal.NESTED: "Un groupe ne peut pas entrer dans son propre contenu",
     AddToGroupRefusal.DEPENDENCY: (
-        "Une opération reliée à d'autres ne peut pas entrer seule dans ce groupe"
+        "Une opération ne peut pas entrer dans un groupe auquel elle est reliée"
     ),
+    AddToGroupRefusal.CYCLE: "Ses liaisons, remontées au groupe, créeraient une boucle",
 }
+
+# Grouping and leaving a group
+GROUP_CYCLE = "ses liaisons, remontées au groupe, créeraient une boucle"
+UNGROUP_CYCLE = "opération au milieu d'une chaîne du groupe : créerait une boucle"
 
 
 def add_to_group_refusal(reason: AddToGroupRefusal) -> str:

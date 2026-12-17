@@ -160,20 +160,32 @@ nodale (une seule entrée d'historique).
   Dégrouper (Ctrl+Maj+G) sort les opérations sélectionnées de leur groupe.
   Dissoudre un groupe (menu contextuel) le supprime et remonte tous ses
   enfants d'un niveau. Les trois sont annulables.
+- Quand une action change le niveau d'une opération reliée, ses liaisons
+  **remontent** au niveau où leurs extrémités sont sœurs, sans doublon,
+  dans la même entrée d'historique (annuler rétablit les liaisons
+  d'origine). L'action est refusée, avec sa raison, si la remontée crée une
+  boucle : l'action Grouper ou Dégrouper est alors désactivée et son
+  libellé donne la raison ; au glisser-déposer, la cible est entourée en
+  rouge. Dissoudre, Transformer en groupe et Copier-coller ne sont pas
+  concernés : ils respectent déjà la règle.
 - **Grouper** crée un groupe du type par défaut (Fabrication, `OP`, modifiable
   ensuite), libellé « Nouveau groupe »,
   qui prend la place des opérations groupées : il est placé dans leur parent,
   au rang de la première d'entre elles dans l'ordre des opérations, et
   positionné au coin supérieur gauche de leurs positions. Les dépendances
-  entre opérations groupées restent à l'intérieur. Pour l'instant, des
-  opérations reliées à une opération laissée dehors ne peuvent pas être
-  groupées (la remontée de leurs liaisons au groupe viendra avec #90).
+  entre opérations groupées restent à l'intérieur ; celles avec l'extérieur
+  deviennent des dépendances du nouveau groupe. La règle est dans
+  `app.group_refusal` : des opérations de parents différents, ou dont les
+  liaisons remontées formeraient une boucle (X → A et B → X, avec A et B
+  groupées), ne peuvent pas être groupées.
 - **Dégrouper** (« Sortir du groupe ») agit sur des opérations d'un même
   groupe, avec la même règle d'imbrication que Grouper. Elles remontent d'un
   niveau, dans le parent du groupe, et se placent juste après lui dans
   l'ordre des opérations, en gardant leur ordre. Les dépendances entre
-  opérations sorties ensemble sont gardées ; pour l'instant, une opération
-  reliée à une sœur qui reste dans le groupe ne peut pas sortir (#90). Le
+  opérations sorties ensemble sont gardées ; celles avec une sœur restée
+  dans le groupe G remontent au groupe : P → X devient G → X, X → S devient
+  X → G. Une opération qui a les deux (au milieu d'une chaîne) ne peut pas
+  sortir : G → X → G serait une boucle (`app.ungroup_refusal`). Le
   groupe garde ses autres enfants ; s'il n'en a plus, il reste une
   opération ordinaire, avec ses propres données. Dans la vue nodale, les
   opérations sorties gardent leur position à l'écran ; le cadre du groupe
@@ -186,7 +198,10 @@ nodale (une seule entrée d'historique).
   déjà dans le groupe, à n'importe quelle profondeur, restent où elles sont.
   Les autres deviennent enfants du groupe et se placent après son dernier
   descendant dans l'ordre des opérations, en gardant leur ordre. Les
-  dépendances entre opérations ajoutées ensemble sont gardées. Une opération sans enfant qui en reçoit
+  dépendances entre opérations ajoutées ensemble sont gardées ; celles avec
+  leurs anciennes sœurs remontent au niveau où leurs extrémités deviennent
+  sœurs (le plus souvent, elles relient alors le groupe cible). Une
+  opération sans enfant qui en reçoit
   devient ainsi un groupe : elle garde son type, son libellé, sa durée (en
   mode saisi par défaut), ses images et ses dépendances, qui valent alors
   pour tout son contenu (symétrique de Dégrouper, qui laisse un groupe vidé
@@ -194,9 +209,9 @@ nodale (une seule entrée d'historique).
   `app.add_to_group_refusal` (sans Qt), qui refuse :
   - une sélection déjà entièrement dans le groupe (rien à faire) ;
   - un groupe dans lui-même ou dans son propre contenu ;
-  - une opération reliée à une opération qui reste dehors (le groupe
-    lui-même, par exemple) : pour l'instant, ses liaisons ne remontent pas
-    encore au groupe (#90).
+  - une opération reliée au groupe ou à l'un de ses ancêtres, qui
+    deviendraient ses ancêtres ;
+  - des liaisons qui, remontées, formeraient une boucle.
 - **Transformer en groupe** (`app.make_group`, menu contextuel d'une
   opération sans enfant) : l'opération devient un groupe dont le premier
   enfant est une nouvelle opération (« Nouvelle opération », type par
@@ -611,12 +626,12 @@ Les cycles étant interdits dans l'éditeur, l'ordre existe toujours.
     qu'elles traversent), puis rapprochés de la hauteur moyenne de leurs
     voisins pour garder les chaînes droites ;
   - un **groupe déplié** est disposé récursivement : son contenu est
-    organisé dans le cadre, et le cadre est un bloc à son niveau. Une
-    dépendance vers une opération imbriquée compte pour le bloc qui la
-    contient. Un groupe replié est un nœud ; son contenu caché suit son
+    organisé dans le cadre, et le cadre est un bloc à son niveau : chaque
+    niveau ne tient compte que des dépendances entre ses éléments, qui sont
+    sœurs. Un groupe replié est un nœud ; son contenu caché suit son
     déplacement ;
-  - un cycle entre blocs (liaisons croisées entre groupes calculés) est
-    rompu pour la disposition ;
+  - un cycle (possible dans un fichier, après la migration de liaisons
+    croisées entre sous-groupes) est rompu pour la disposition ;
   - la disposition part de l'origine de la scène.
 - Menu **Disposition** (et sous-menu du menu contextuel) :
   - « Disposition automatique » (case à cocher) : les positions affichées
