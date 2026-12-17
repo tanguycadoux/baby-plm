@@ -22,6 +22,7 @@ from baby_plm.domain import (
     OperationId,
     Position,
     Project,
+    UnknownDependencyError,
     lift_link,
     new_operation_id,
 )
@@ -36,6 +37,7 @@ DISSOLVE_TEXT = "Dissoudre le groupe"
 COLLAPSE_TEXT = "Replier le groupe"
 ADD_TO_GROUP_TEXT = "Ajouter au groupe"
 MAKE_GROUP_TEXT = "Transformer en groupe"
+INSERT_TEXT = "Insérer une opération"
 NEW_GROUP_LABEL = "Nouveau groupe"
 
 
@@ -77,6 +79,37 @@ def create_operation(stack: UndoStack, label: str, position: Position) -> Operat
     """Add a new operation placed at ``position`` and return it."""
     operation = Operation(label)
     stack.push(AddOperation(operation, position))
+    return operation
+
+
+def insert_operation(
+    stack: UndoStack, dependency: Dependency, label: str, position: Position
+) -> Operation:
+    """Insert a new operation on a dependency, and return it.
+
+    ``A -> B`` becomes ``A -> new -> B``: the new operation (default type,
+    labelled ``label``, placed at ``position``) is a sibling of A and B,
+    right after A in the insertion order. One history entry, « Insérer une
+    opération ». No cycle can appear, since A -> B was none. Raises
+    ``UnknownDependencyError`` if the dependency does not exist.
+    """
+    project = stack.project
+    if dependency not in project.dependencies:
+        raise UnknownDependencyError(dependency.upstream, dependency.downstream)
+    operation = Operation(label)
+    index = list(project.operations).index(dependency.upstream) + 1
+    with stack.macro(INSERT_TEXT):
+        stack.push(
+            AddOperation(
+                operation,
+                position,
+                index=index,
+                parent=project.parent_of(dependency.upstream),
+            )
+        )
+        stack.push(RemoveDependency(dependency))
+        stack.push(AddDependency(Dependency(dependency.upstream, operation.id)))
+        stack.push(AddDependency(Dependency(operation.id, dependency.downstream)))
     return operation
 
 

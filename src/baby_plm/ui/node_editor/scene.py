@@ -51,6 +51,7 @@ from baby_plm.app import (
     group_port_links,
     group_refusal,
     groups_to_link_instead,
+    insert_operation,
     link_operations,
     link_refusal,
     make_group,
@@ -1207,6 +1208,39 @@ class NodeScene(QGraphicsScene):
         self._items[operation.id].setSelected(True)
         return operation.id
 
+    def insert_operation_on(
+        self, edge: DependencyEdge, center: QPointF | None = None
+    ) -> OperationId | None:
+        """Insert an operation on the arrow, centered on ``center``, and select it.
+
+        Without ``center``, the operation is centered on the middle of the
+        arrow. ``A -> B`` becomes ``A -> new -> B``, as one history entry.
+        """
+        if self._document is None:
+            return None
+        if center is None:
+            center = edge.path().pointAtPercent(0.5)
+        top_left = Position(
+            center.x() - style.NODE_WIDTH / 2, center.y() - style.NODE_HEIGHT / 2
+        )
+        operation = insert_operation(
+            self._document.undo_stack,
+            edge.dependency,
+            strings.NEW_OPERATION_LABEL,
+            top_left,
+        )
+        self.clearSelection()
+        self._items[operation.id].setSelected(True)
+        return operation.id
+
+    def edge_at(self, position: QPointF) -> DependencyEdge | None:
+        """Arrow at ``position`` (scene coordinates), if no item covers it."""
+        return self._edge_at(position)
+
+    def selected_edges(self) -> list[DependencyEdge]:
+        """Selected arrows, in project order."""
+        return [self._edges[d] for d in self.selected_dependencies()]
+
     def delete_selection(self) -> None:
         """Remove the selected operations and arrows, as one history entry.
 
@@ -1230,6 +1264,11 @@ class NodeScene(QGraphicsScene):
     def mouseDoubleClickEvent(self, event: QGraphicsSceneMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             position = event.scenePos()
+            edge = self._edge_at(position)
+            if edge is not None:
+                self.insert_operation_on(edge, position)
+                event.accept()
+                return
             if self._is_background(position):
                 self.create_operation_at(position)
                 event.accept()
@@ -1256,8 +1295,7 @@ class NodeScene(QGraphicsScene):
             if not edge.isSelected():
                 self.clearSelection()
                 edge.select()
-            delete = menu.addAction(strings.ACTION_DELETE)
-            delete.triggered.connect(self.delete_selection)
+            self.fill_edge_menu(menu, edge, position)
         elif item is None:
             create = menu.addAction(strings.ACTION_NEW_OPERATION)
             create.triggered.connect(lambda: self.create_operation_at(position))
@@ -1271,6 +1309,16 @@ class NodeScene(QGraphicsScene):
             )
         menu.exec(event.screenPos())
         event.accept()
+
+    def fill_edge_menu(
+        self, menu: QMenu, edge: DependencyEdge, position: QPointF
+    ) -> None:
+        """Fill the context menu of an arrow opened at ``position``."""
+        insert = menu.addAction(strings.ACTION_INSERT_OPERATION)
+        insert.triggered.connect(lambda: self.insert_operation_on(edge, position))
+        menu.addSeparator()
+        delete = menu.addAction(strings.ACTION_DELETE)
+        delete.triggered.connect(self.delete_selection)
 
     def fill_operation_menu(
         self,

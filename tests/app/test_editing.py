@@ -14,6 +14,7 @@ from baby_plm.app import (
     create_operation,
     group_operations,
     group_refusal,
+    insert_operation,
     move_operations,
     remove_operations,
     set_group_collapsed,
@@ -29,6 +30,7 @@ from baby_plm.domain import (
     OperationId,
     Position,
     Project,
+    UnknownDependencyError,
     UnknownOperationError,
 )
 from tests.app.snapshot import snapshot
@@ -562,3 +564,48 @@ def test_ungroup_operations_rejects_invalid_selections(stack: UndoStack) -> None
     assert stack.is_clean
     assert can_ungroup_operations(stack.project, [CUT.id, WELD.id])
     assert not can_ungroup_operations(stack.project, [Operation("Unknown").id])
+
+
+# Insert an operation on a dependency
+
+
+def test_insert_operation_on_a_dependency(linked: UndoStack) -> None:
+    stack = linked
+    before = snapshot(stack.project)
+
+    new = insert_operation(stack, Dependency(CUT.id, WELD.id), "New", Position(5, 6))
+
+    project = stack.project
+    assert project.get_operation(new.id).label == "New"
+    assert project.get_operation(new.id).type_id == DEFAULT_OPERATION_TYPE_ID
+    assert project.positions[new.id] == Position(5, 6)
+    assert list(project.operations) == [CUT.id, new.id, WELD.id, PAINT.id]
+    assert project.dependencies == (
+        Dependency(WELD.id, PAINT.id),
+        Dependency(CUT.id, new.id),
+        Dependency(new.id, WELD.id),
+    )
+    assert stack.undo_text == "Insérer une opération"
+    after = snapshot(project)
+    stack.undo()
+    assert snapshot(project) == before
+    stack.redo()
+    assert snapshot(project) == after
+
+
+def test_insert_operation_in_a_group_stays_in_the_group(linked: UndoStack) -> None:
+    stack = linked
+    group = group_operations(stack, [CUT.id, WELD.id])
+
+    new = insert_operation(stack, Dependency(CUT.id, WELD.id), "New", Position(0, 0))
+
+    assert stack.project.parent_of(new.id) == group.id
+    assert stack.project.children_of(group.id) == (CUT.id, new.id, WELD.id)
+
+
+def test_insert_operation_on_an_unknown_dependency_is_refused(
+    linked: UndoStack,
+) -> None:
+    with pytest.raises(UnknownDependencyError):
+        insert_operation(linked, Dependency(PAINT.id, CUT.id), "New", Position(0, 0))
+    assert linked.is_clean
