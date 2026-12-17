@@ -1,6 +1,7 @@
 """User-facing texts, grouped here to be translated later."""
 
 from collections.abc import Sequence
+from pathlib import Path
 
 from baby_plm.app import (
     AddToGroupRefusal,
@@ -18,6 +19,9 @@ MENU_VIEW = "&Affichage"
 
 ACTION_NEW = "&Nouveau"
 ACTION_OPEN = "&Ouvrir…"
+MENU_RECENT_FILES = "Fichiers &récents"
+ACTION_CLEAR_RECENT_FILES = "&Vider la liste"
+NO_RECENT_FILES = "Aucun fichier récent"
 ACTION_SAVE = "&Enregistrer"
 ACTION_SAVE_AS = "Enregistrer &sous…"
 ACTION_QUIT = "&Quitter"
@@ -148,6 +152,17 @@ ERROR_TYPE_GENERIC = "Modification impossible."
 def window_title(document_name: str) -> str:
     """Window title; ``[*]`` is where Qt shows the modified marker."""
     return f"{document_name}[*] - {APP_NAME}"
+
+
+def recent_file_entry(index: int, path: Path) -> str:
+    """Recent file in the menu, e.g. « &1 gamme.bplm (/home/moi/projets) ».
+
+    The first nine entries get their number as keyboard accelerator.
+    """
+    name = path.name.replace("&", "&&")
+    folder = str(path.parent).replace("&", "&&")
+    number = f"&{index}" if index < 10 else str(index)
+    return f"{number} {name} ({folder})"
 
 
 def with_reason(action: str, reason: str) -> str:

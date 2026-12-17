@@ -109,6 +109,13 @@ from baby_plm.app.operation_types import (
     set_operations_type,
     update_operation_type,
 )
+from baby_plm.app.recent_files import (
+    MAX_RECENT_FILES,
+    MemoryRecentFilesStore,
+    RecentFiles,
+    RecentFilesStore,
+    with_recent_file,
+)
 from baby_plm.app.undo_stack import Listener, UndoStack, UndoStackError
 from baby_plm.app.validation import (
     ValidationWarning,
@@ -119,6 +126,7 @@ from baby_plm.app.validation import (
 )
 
 __all__ = [
+    "MAX_RECENT_FILES",
     "AddDependency",
     "AddOperation",
     "AddOperationType",
@@ -139,10 +147,13 @@ __all__ = [
     "LinkRefusedError",
     "Listener",
     "MacroCommand",
+    "MemoryRecentFilesStore",
     "MoveOperation",
     "Offset",
     "OperationDetails",
     "OperationTreeNode",
+    "RecentFiles",
+    "RecentFilesStore",
     "RemoveDependency",
     "RemoveOperation",
     "RemoveOperationType",
@@ -218,4 +229,5 @@ __all__ = [
     "validation_warnings",
     "warnings_by_operation",
     "with_project_extension",
+    "with_recent_file",
 ]

@@ -1,13 +1,14 @@
 """Application main window: file and edit actions around the document."""
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import override
 
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QAction, QCloseEvent, QCursor, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import QMainWindow, QMenu, QWidget
 
-from baby_plm.app import Document
+from baby_plm.app import Document, RecentFiles
 from baby_plm.domain import OperationId
 from baby_plm.persistence import ProjectFileError
 from baby_plm.ui import strings
@@ -24,6 +25,7 @@ from baby_plm.ui.operation_details import OperationDetailsDock
 from baby_plm.ui.operation_tree import OperationTreeDock
 from baby_plm.ui.operation_types_dialog import OperationTypesDialog
 from baby_plm.ui.prompts import Prompts, QtPrompts, SaveChoice
+from baby_plm.ui.recent_files import RecentFilesMenu, SettingsRecentFilesStore
 from baby_plm.ui.validation_warnings import ValidationWarningsDock
 
 DEFAULT_SIZE = (1280, 800)
@@ -38,10 +40,12 @@ class MainWindow(QMainWindow):
         document: Document | None = None,
         prompts: Prompts | None = None,
         parent: QWidget | None = None,
+        recent_files: RecentFiles | None = None,
     ) -> None:
         super().__init__(parent)
         self.resize(*DEFAULT_SIZE)
         self._prompts: Prompts = prompts or QtPrompts(self)
+        self.recent_files = recent_files or RecentFiles(SettingsRecentFilesStore())
         self._document = Document.new()
         self._unsubscribe: Callable[[], None] = lambda: None
         self.node_scene = NodeScene(self)
@@ -87,15 +91,25 @@ class MainWindow(QMainWindow):
         if not self._confirm_discard_changes():
             return
         path = self._prompts.ask_open_path()
-        if path is None:
-            return
+        if path is not None:
+            self._open(path)
+
+    def open_recent_file(self, path: Path) -> None:
+        """Open a recent file; forget it if it can no longer be opened."""
+        if self._confirm_discard_changes() and not self._open(path):
+            self.recent_files.remove(path)
+
+    def _open(self, path: Path) -> bool:
+        """Replace the document by the one at ``path``; return whether it opened."""
         try:
             document = Document.open(path)
         except (ProjectFileError, OSError) as error:
             self._prompts.show_error(strings.OPEN_ERROR_TITLE, str(error))
-            return
+            return False
         self._set_document(document)
         self.node_view.fit_all()
+        self.recent_files.add(path)
+        return True
 
     def save_document(self) -> bool:
         """Save to the current file, or ask for one; return whether it was saved."""
@@ -250,6 +264,9 @@ class MainWindow(QMainWindow):
     def _create_menus(self) -> None:
         file_menu = self._menu(strings.MENU_FILE)
         file_menu.addActions([self.new_action, self.open_action])
+        self.recent_files_menu = RecentFilesMenu(self.recent_files, self)
+        self.recent_files_menu.file_chosen.connect(self.open_recent_file)
+        file_menu.addMenu(self.recent_files_menu)
         file_menu.addSeparator()
         file_menu.addActions([self.save_action, self.save_as_action])
         file_menu.addSeparator()
@@ -365,6 +382,8 @@ class MainWindow(QMainWindow):
         except (ProjectFileError, OSError) as error:
             self._prompts.show_error(strings.SAVE_ERROR_TITLE, str(error))
             return False
+        if self._document.path is not None:
+            self.recent_files.add(self._document.path)
         return True
 
 
