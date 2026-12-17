@@ -308,6 +308,10 @@ SLIDESHOW_CYCLE = (
     "Les dépendances forment un cycle : aucun ordre de présentation n'est"
     " possible. Corrigez d'abord les avertissements."
 )
+ACTION_CAMERA_TOUR = "&Parcours caméra…"
+CAMERA_TOUR_TITLE = "Parcours caméra"
+CAMERA_TOUR_OPTIONS_TITLE = "Lancer le parcours caméra"
+CAMERA_TOUR_ERROR_TITLE = "Impossible de lancer le parcours caméra"
 ACTION_EXPORT_PPTX = "&Exporter en PowerPoint…"
 PPTX_OPTIONS_TITLE = "Exporter en PowerPoint"
 PPTX_DIALOG_TITLE = "Exporter la présentation"

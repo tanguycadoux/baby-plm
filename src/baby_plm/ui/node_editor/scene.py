@@ -82,7 +82,12 @@ from baby_plm.domain import (
 from baby_plm.persistence import ProjectFileError
 from baby_plm.ui import strings
 from baby_plm.ui.node_editor import style
-from baby_plm.ui.node_editor.edge_item import DependencyEdge, LinkPreview, PortLink
+from baby_plm.ui.node_editor.edge_item import (
+    AttachedArrow,
+    DependencyEdge,
+    LinkPreview,
+    PortLink,
+)
 from baby_plm.ui.node_editor.frame_item import GroupFrame
 from baby_plm.ui.node_editor.node_item import OperationNode
 from baby_plm.ui.node_editor.operation_item import (
@@ -227,6 +232,14 @@ class NodeScene(QGraphicsScene):
     def is_shown(self, operation_id: OperationId) -> bool:
         """Whether the operation has its own item (not hidden in a group)."""
         return operation_id in self._items
+
+    def operation_items(self) -> dict[OperationId, OperationItem]:
+        """Item of every shown operation: nodes and frames."""
+        return dict(self._items)
+
+    def links(self) -> list[AttachedArrow]:
+        """Every arrow drawn: dependency edges and links to group ports."""
+        return [*self._edges.values(), *self._port_links.values()]
 
     def edge(self, dependency: Dependency) -> DependencyEdge:
         """Arrow standing for the dependency."""
