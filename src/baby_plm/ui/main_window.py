@@ -9,7 +9,13 @@ from PySide6.QtGui import QAction, QCloseEvent, QCursor, QGuiApplication, QKeySe
 from PySide6.QtWidgets import QMainWindow, QMenu, QWidget
 
 from baby_plm.app import Document, RecentFiles
-from baby_plm.domain import OperationId, PresentationCycleError, presentation_order
+from baby_plm.domain import (
+    OperationId,
+    PresentationCycleError,
+    PresentationStep,
+    presentation_order,
+)
+from baby_plm.export import GraphPictures, export_presentation
 from baby_plm.persistence import ProjectFileError
 from baby_plm.ui import strings
 from baby_plm.ui.node_editor import NodeScene, NodeView
@@ -24,6 +30,11 @@ from baby_plm.ui.node_editor.scene import (
 from baby_plm.ui.operation_details import OperationDetailsDock
 from baby_plm.ui.operation_tree import OperationTreeDock
 from baby_plm.ui.operation_types_dialog import OperationTypesDialog
+from baby_plm.ui.presentation_export import (
+    SLIDE_TEXTS,
+    graph_picture,
+    minimap_pictures,
+)
 from baby_plm.ui.prompts import Prompts, QtPrompts, SaveChoice
 from baby_plm.ui.recent_files import RecentFilesMenu, SettingsRecentFilesStore
 from baby_plm.ui.slideshow import SlideshowOptions, SlideshowWindow
@@ -153,23 +164,11 @@ class MainWindow(QMainWindow):
         if options is None:
             return
         self._slideshow_options = options
-        project = self._document.project
-        try:
-            steps = presentation_order(
-                project, options.strategy, self.node_scene.displayed_positions()
-            )
-        except PresentationCycleError:
-            self._prompts.show_error(
-                strings.SLIDESHOW_ERROR_TITLE, strings.SLIDESHOW_CYCLE
-            )
-            return
-        if not steps:
-            self._prompts.show_error(
-                strings.SLIDESHOW_ERROR_TITLE, strings.SLIDESHOW_EMPTY
-            )
+        steps = self._presentation_steps(options, strings.SLIDESHOW_ERROR_TITLE)
+        if steps is None:
             return
         slideshow = SlideshowWindow(
-            project,
+            self._document.project,
             self._document.images,
             steps,
             self.node_scene.item_outlines(),
@@ -178,6 +177,63 @@ class MainWindow(QMainWindow):
         slideshow.destroyed.connect(self._forget_slideshow)
         self.slideshow = slideshow
         slideshow.showFullScreen()
+
+    def export_powerpoint(self) -> None:
+        """Ask for the order and a file, then write the presentation to it."""
+        options = self._prompts.ask_export_options(self._slideshow_options)
+        if options is None:
+            return
+        self._slideshow_options = options
+        steps = self._presentation_steps(options, strings.PPTX_ERROR_TITLE)
+        if steps is None:
+            return
+        path = self._prompts.ask_pptx_path(self._suggested_pptx_path())
+        if path is None:
+            return
+        if path.suffix.lower() != strings.PPTX_EXTENSION:
+            path = path.with_name(path.name + strings.PPTX_EXTENSION)
+        project = self._document.project
+        pictures = GraphPictures(
+            graph_picture(self.node_scene),
+            minimap_pictures(project, steps, self.node_scene.item_outlines()),
+        )
+        try:
+            export_presentation(
+                path,
+                project,
+                steps,
+                self._document.images,
+                Path(self._document.display_name).stem,
+                SLIDE_TEXTS,
+                pictures,
+            )
+        except OSError as error:
+            self._prompts.show_error(strings.PPTX_ERROR_TITLE, str(error))
+
+    def _presentation_steps(
+        self, options: SlideshowOptions, error_title: str
+    ) -> tuple[PresentationStep, ...] | None:
+        """The steps to present, or None after telling why there are none."""
+        try:
+            steps = presentation_order(
+                self._document.project,
+                options.strategy,
+                self.node_scene.displayed_positions(),
+            )
+        except PresentationCycleError:
+            self._prompts.show_error(error_title, strings.SLIDESHOW_CYCLE)
+            return None
+        if not steps:
+            self._prompts.show_error(error_title, strings.SLIDESHOW_EMPTY)
+            return None
+        return steps
+
+    def _suggested_pptx_path(self) -> Path:
+        """The project file with the PowerPoint extension, or its name alone."""
+        path = self._document.path
+        if path is not None:
+            return path.with_suffix(strings.PPTX_EXTENSION)
+        return Path(self._document.display_name + strings.PPTX_EXTENSION)
 
     def _forget_slideshow(self) -> None:
         self.slideshow = None
@@ -224,6 +280,8 @@ class MainWindow(QMainWindow):
             strings.ACTION_SLIDESHOW, QKeySequence(Qt.Key.Key_F5)
         )
         self.slideshow_action.triggered.connect(self.start_slideshow)
+        self.export_pptx_action = QAction(strings.ACTION_EXPORT_PPTX, self)
+        self.export_pptx_action.triggered.connect(self.export_powerpoint)
 
     def _create_editing_actions(self) -> None:
         """Actions on the node editor, active while it has the focus."""
@@ -330,6 +388,7 @@ class MainWindow(QMainWindow):
         self.arrange_menu.aboutToShow.connect(self._fill_arrange_menu)
         presentation_menu = self._menu(strings.MENU_PRESENTATION)
         presentation_menu.addAction(self.slideshow_action)
+        presentation_menu.addAction(self.export_pptx_action)
         view_menu = self._menu(strings.MENU_VIEW)
         view_menu.addActions([self.zoom_in_action, self.zoom_out_action])
         view_menu.addSeparator()

@@ -32,6 +32,9 @@ class FakePrompts:
     error_messages: list[str] = field(default_factory=list)
     slideshow_options: SlideshowOptions | None = None
     slideshow_questions: list[SlideshowOptions] = field(default_factory=list)
+    export_options: SlideshowOptions | None = None
+    pptx_path: Path | None = None
+    pptx_suggestions: list[Path] = field(default_factory=list)
 
     def ask_save_changes(self, document_name: str) -> SaveChoice:
         self.save_questions.append(document_name)
@@ -55,6 +58,14 @@ class FakePrompts:
     ) -> SlideshowOptions | None:
         self.slideshow_questions.append(current)
         return self.slideshow_options
+
+    def ask_export_options(self, current: SlideshowOptions) -> SlideshowOptions | None:
+        self.slideshow_questions.append(current)
+        return self.export_options
+
+    def ask_pptx_path(self, suggested: Path) -> Path | None:
+        self.pptx_suggestions.append(suggested)
+        return self.pptx_path
 
 
 @pytest.fixture

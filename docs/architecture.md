@@ -661,6 +661,27 @@ Les cycles étant interdits dans l'éditeur, l'ordre existe toujours.
   automatique. Un projet vide ou un cycle empêche le lancement, avec un
   message.
 
+### Export PowerPoint
+
+- Menu **Présentation › Exporter en PowerPoint…** : la même boîte demande la
+  stratégie d'ordre (choix partagé avec le diaporama), puis le fichier
+  `.pptx` (proposé à côté du projet, extension ajoutée si besoin).
+- `export.pptx.export_presentation` écrit le fichier avec **python-pptx**,
+  sans Qt : une diapositive de **vue d'ensemble** (titre = nom du fichier
+  projet, image du graphe complet), puis une diapositive par étape de
+  `presentation_order`, avec la mise en page du diaporama : fond gris clair,
+  fil d'Ariane des groupes, type, libellé et description, images qui
+  prennent toute la hauteur restante (proportions gardées), minimap en haut
+  à droite, numéro « n / N » en bas à droite, sans transitions.
+- Les images du graphe sont rendues par l'interface
+  (`ui.presentation_export`) et fournies à l'export (`GraphPictures`) :
+  le graphe tel qu'affiché dans la vue nodale, sans la sélection, et une
+  minimap par étape, dessinée par le widget du diaporama. Les textes qui
+  dépendent de la langue sont fournis par `SlideTexts`.
+- PowerPoint ne mesure pas les textes à l'écriture : la hauteur des textes
+  d'une étape est estimée d'après leur longueur, pour placer les images
+  dessous, et plafonnée à 45 % de la diapositive.
+
 ### Alignement et répartition
 
 - Menu **Disposition** (et sous-menu du menu contextuel d'un nœud) : aligner à
