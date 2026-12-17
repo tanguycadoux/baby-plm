@@ -688,6 +688,12 @@ class NodeScene(QGraphicsScene):
         index = list(project.operations).index(operation_id)
         return _position(project, operation_id, index)
 
+    def displayed_positions(self) -> dict[OperationId, Position]:
+        """Position every operation is shown at, in either layout mode."""
+        if self._document is None:
+            return {}
+        return {o: self._position_of(o) for o in self._document.project.operations}
+
     def _stored_positions(self) -> dict[OperationId, Position]:
         """Stored position of every operation, or its place on the default grid."""
         assert self._document is not None

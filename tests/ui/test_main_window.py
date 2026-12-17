@@ -16,6 +16,7 @@ from baby_plm.ui.main_window import MainWindow
 from baby_plm.ui.node_editor import style
 from baby_plm.ui.operation_types_dialog import OperationTypesDialog
 from baby_plm.ui.prompts import SaveChoice
+from baby_plm.ui.slideshow import SlideshowOptions
 
 
 @dataclass
@@ -29,6 +30,8 @@ class FakePrompts:
     save_questions: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     error_messages: list[str] = field(default_factory=list)
+    slideshow_options: SlideshowOptions | None = None
+    slideshow_questions: list[SlideshowOptions] = field(default_factory=list)
 
     def ask_save_changes(self, document_name: str) -> SaveChoice:
         self.save_questions.append(document_name)
@@ -46,6 +49,12 @@ class FakePrompts:
     def show_error(self, title: str, message: str) -> None:
         self.errors.append(title)
         self.error_messages.append(message)
+
+    def ask_slideshow_options(
+        self, current: SlideshowOptions
+    ) -> SlideshowOptions | None:
+        self.slideshow_questions.append(current)
+        return self.slideshow_options
 
 
 @pytest.fixture

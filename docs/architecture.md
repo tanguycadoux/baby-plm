@@ -636,6 +636,27 @@ part :
 
 Les cycles étant interdits dans l'éditeur, l'ordre existe toujours.
 
+### Diaporama
+
+- Menu **Présentation › Diaporama…** (F5) : une boîte demande la stratégie
+  d'ordre et si les transitions sont animées (choix gardés pour le
+  lancement suivant), puis `ui.slideshow.SlideshowWindow` s'ouvre en plein
+  écran. Elle est modale : le projet n'est pas modifié pendant la
+  présentation.
+- Chaque étape affiche, pour chacune de ses opérations, le type (et, pour un
+  groupe, son nombre d'opérations), le libellé, la description et les
+  images, ajustées à la place disponible. En haut : le fil d'Ariane des
+  groupes englobants et la progression (étape n / N).
+- Navigation : flèches, Espace, Page préc. / suiv., Début / Fin, Échap pour
+  quitter ; clic gauche ou molette vers le bas pour avancer, clic droit ou
+  molette vers le haut pour reculer.
+- Transition : fondu de l'étape (`QPropertyAnimation` sur l'opacité),
+  désactivable.
+- Les positions de départage sont celles affichées par la vue nodale
+  (`NodeScene.displayed_positions`), en disposition manuelle comme
+  automatique. Un projet vide ou un cycle empêche le lancement, avec un
+  message.
+
 ### Alignement et répartition
 
 - Menu **Disposition** (et sous-menu du menu contextuel d'un nœud) : aligner à
