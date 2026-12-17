@@ -35,6 +35,12 @@ class Prompts(Protocol):
         self, current: SlideshowOptions
     ) -> SlideshowOptions | None: ...
 
+    def ask_export_options(
+        self, current: SlideshowOptions
+    ) -> SlideshowOptions | None: ...
+
+    def ask_pptx_path(self, suggested: Path) -> Path | None: ...
+
 
 class QtPrompts:
     """``Prompts`` implemented with Qt standard dialogs."""
@@ -79,10 +85,27 @@ class QtPrompts:
     def ask_slideshow_options(
         self, current: SlideshowOptions
     ) -> SlideshowOptions | None:
-        dialog = SlideshowOptionsDialog(current, self._parent)
+        return self._ask_options(current, strings.SLIDESHOW_OPTIONS_TITLE)
+
+    def ask_export_options(self, current: SlideshowOptions) -> SlideshowOptions | None:
+        return self._ask_options(current, strings.PPTX_OPTIONS_TITLE)
+
+    def _ask_options(
+        self, current: SlideshowOptions, title: str
+    ) -> SlideshowOptions | None:
+        dialog = SlideshowOptionsDialog(current, self._parent, title)
         if dialog.exec() != SlideshowOptionsDialog.DialogCode.Accepted:
             return None
         return dialog.options()
+
+    def ask_pptx_path(self, suggested: Path) -> Path | None:
+        path, _ = QFileDialog.getSaveFileName(
+            self._parent,
+            strings.PPTX_DIALOG_TITLE,
+            str(suggested),
+            strings.PPTX_FILE_FILTER,
+        )
+        return Path(path) if path else None
 
 
 def build_save_changes_box(parent: QWidget, document_name: str) -> QMessageBox:

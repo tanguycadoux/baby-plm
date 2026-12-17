@@ -308,6 +308,13 @@ SLIDESHOW_CYCLE = (
     "Les dépendances forment un cycle : aucun ordre de présentation n'est"
     " possible. Corrigez d'abord les avertissements."
 )
+ACTION_EXPORT_PPTX = "&Exporter en PowerPoint…"
+PPTX_OPTIONS_TITLE = "Exporter en PowerPoint"
+PPTX_DIALOG_TITLE = "Exporter la présentation"
+PPTX_FILE_FILTER = "Présentations PowerPoint (*.pptx)"
+PPTX_EXTENSION = ".pptx"
+PPTX_ERROR_TITLE = "Impossible d'exporter la présentation"
+PPTX_SUMMARY_KIND = "Vue d'ensemble"
 
 
 def slideshow_progress(position: int, count: int) -> str:

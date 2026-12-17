@@ -66,9 +66,14 @@ class SlideshowOptions:
 class SlideshowOptionsDialog(QDialog):
     """Asks for the order of the steps."""
 
-    def __init__(self, options: SlideshowOptions, parent: QWidget | None) -> None:
+    def __init__(
+        self,
+        options: SlideshowOptions,
+        parent: QWidget | None,
+        title: str = strings.SLIDESHOW_OPTIONS_TITLE,
+    ) -> None:
         super().__init__(parent)
-        self.setWindowTitle(strings.SLIDESHOW_OPTIONS_TITLE)
+        self.setWindowTitle(title)
         self.by_branch = QRadioButton(strings.SLIDESHOW_BY_BRANCH)
         self.by_level = QRadioButton(strings.SLIDESHOW_BY_LEVEL)
         strategies = QButtonGroup(self)
