@@ -644,9 +644,10 @@ Les cycles étant interdits dans l'éditeur, l'ordre existe toujours.
   le projet n'est pas modifié pendant la présentation.
 - Chaque étape affiche, pour chacune de ses opérations, le type (et, pour un
   groupe, son nombre d'opérations), le libellé, la description et les
-  images, ajustées à la place disponible. En haut : le fil d'Ariane des
-  groupes englobants ; en bas à droite : le numéro de l'étape (n / N).
-- En bas à gauche, une **minimap** reprend la vue nodale
+  images, qui prennent toute la hauteur restante. Thème clair, sur fond
+  gris. En haut : le fil d'Ariane des groupes englobants ; en bas à droite :
+  le numéro de l'étape (n / N).
+- En haut à droite, à côté du titre, une **minimap** reprend la vue nodale
   (`NodeScene.item_outlines`) : l'étape affichée ressort, les nœuds déjà
   présentés sont grisés. Un groupe replié représente son contenu ; le cadre
   d'un groupe déplié n'est en cours que sur son étape d'introduction et

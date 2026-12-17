@@ -44,12 +44,12 @@ from baby_plm.domain import (
 from baby_plm.ui import strings
 from baby_plm.ui.node_editor.scene import ItemOutline, representatives
 
-MINIMAP_SIZE = QSize(360, 220)
+MINIMAP_SIZE = QSize(320, 180)
 MINIMAP_MARGIN = 12.0
-BACKGROUND = "#1e2228"
-TEXT = "#f0f0f0"
-MUTED = "#9aa3ad"
-ACCENT = "#6fa8dc"
+BACKGROUND = "#eceef1"
+TEXT = "#1f2933"
+MUTED = "#6b7785"
+ACCENT = "#2f6fde"
 
 Key = Qt.Key
 NEXT_KEYS = frozenset({Key.Key_Right, Key.Key_Down, Key.Key_Space, Key.Key_PageDown})
@@ -131,20 +131,26 @@ class SlideshowWindow(QWidget):
         self.progress.setAlignment(
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom
         )
-        self._slide = QWidget()
-        self._slide_layout = QHBoxLayout(self._slide)
-        self._slide_layout.setSpacing(48)
+        self._texts = QHBoxLayout()
+        self._texts.setSpacing(48)
+        self._pictures = QHBoxLayout()
+        self._pictures.setSpacing(48)
         self.minimap = Minimap(project, self._steps, outlines or {})
         self.minimap.setVisible(bool(outlines))
-        footer = QHBoxLayout()
-        footer.addWidget(self.minimap, 0, Qt.AlignmentFlag.AlignBottom)
-        footer.addStretch(1)
-        footer.addWidget(self.progress, 0, Qt.AlignmentFlag.AlignBottom)
+        heading = QVBoxLayout()
+        heading.addWidget(self.breadcrumb)
+        heading.addLayout(self._texts)
+        heading.addStretch(1)
+        top = QHBoxLayout()
+        top.setSpacing(32)
+        top.addLayout(heading, 1)
+        top.addWidget(self.minimap, 0, Qt.AlignmentFlag.AlignTop)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(48, 24, 48, 24)
-        layout.addWidget(self.breadcrumb)
-        layout.addWidget(self._slide, 1)
-        layout.addLayout(footer)
+        layout.setContentsMargins(48, 24, 48, 16)
+        layout.setSpacing(16)
+        layout.addLayout(top)
+        layout.addLayout(self._pictures, 1)
+        layout.addWidget(self.progress)
         self._show_step()
 
     # Navigation
@@ -228,12 +234,17 @@ class SlideshowWindow(QWidget):
         self.progress.setText(
             strings.slideshow_progress(self._index + 1, len(self._steps))
         )
-        _clear(self._slide_layout)
+        _clear(self._texts)
+        _clear(self._pictures)
         for operation_id in step.operation_ids:
-            self._slide_layout.addWidget(self._operation_panel(operation_id), 1)
+            self._texts.addWidget(self._operation_text(operation_id), 1)
+            pictures = self._operation_pictures(operation_id)
+            if pictures is not None:
+                self._pictures.addWidget(pictures, 1)
         self.minimap.set_step(self._index)
 
-    def _operation_panel(self, operation_id: OperationId) -> QWidget:
+    def _operation_text(self, operation_id: OperationId) -> QWidget:
+        """Type, label and description of the operation."""
         operation = self._project.get_operation(operation_id)
         kind = self._project.get_operation_type(operation.type_id).name
         if self._project.is_group(operation_id):
@@ -241,7 +252,8 @@ class SlideshowWindow(QWidget):
             kind = strings.slideshow_group_kind(kind, count)
         panel = QWidget()
         layout = QVBoxLayout(panel)
-        layout.setSpacing(16)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
         kind_label = _label(ACCENT, 18)
         kind_label.setText(kind)
         title = _label(TEXT, 40, bold=True)
@@ -252,15 +264,21 @@ class SlideshowWindow(QWidget):
         layout.addWidget(kind_label)
         layout.addWidget(title)
         layout.addWidget(description)
+        layout.addStretch(1)
+        return panel
+
+    def _operation_pictures(self, operation_id: OperationId) -> QWidget | None:
+        """Images of the operation side by side, or None if it has none."""
+        operation = self._project.get_operation(operation_id)
         pixmaps = [p for p in map(self._pixmap, operation.images) if p is not None]
-        if pixmaps:
-            images = QHBoxLayout()
-            images.setSpacing(24)
-            for pixmap in pixmaps:
-                images.addWidget(FittedImage(pixmap), 1)
-            layout.addLayout(images, 1)
-        else:
-            layout.addStretch(1)
+        if not pixmaps:
+            return None
+        panel = QWidget()
+        layout = QHBoxLayout(panel)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(24)
+        for pixmap in pixmaps:
+            layout.addWidget(FittedImage(pixmap), 1)
         return panel
 
     def _pixmap(self, ref: ImageRef) -> QPixmap | None:
@@ -347,9 +365,11 @@ class Minimap(QWidget):
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setPen(QPen(QColor(MINIMAP_BORDER), 1))
         painter.setBrush(QColor(MINIMAP_BACKGROUND))
-        painter.drawRoundedRect(QRectF(self.rect()), 8, 8)
+        painter.drawRoundedRect(
+            QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8
+        )
         bounds = QRectF()
         for outline in self._outlines.values():
             bounds = bounds.united(outline.rect)
@@ -400,12 +420,13 @@ class Minimap(QWidget):
 
 _NODE = ItemOutline(QRectF(), frame=False)
 
-MINIMAP_BACKGROUND = "#272c33"
-MINIMAP_LINK = "#5a636e"
+MINIMAP_BACKGROUND = "#f8f9fa"
+MINIMAP_BORDER = "#d0d5db"
+MINIMAP_LINK = "#8a96a3"
 MINIMAP_COLORS = {
-    StepState.PAST: ("#2c3138", "#454c55"),
-    StepState.CURRENT: (ACCENT, "#ffffff"),
-    StepState.FUTURE: ("#4a5360", "#9aa3ad"),
+    StepState.PAST: ("#d5d9de", "#b8bec6"),
+    StepState.CURRENT: (ACCENT, "#1d4fa8"),
+    StepState.FUTURE: ("#ffffff", "#5f6b7a"),
 }
 
 
@@ -445,7 +466,7 @@ def _label(color: str, point_size: int, bold: bool = False) -> QLabel:
     return label
 
 
-def _clear(layout: QHBoxLayout) -> None:
+def _clear(layout: QHBoxLayout | QVBoxLayout) -> None:
     while layout.count():
         item = layout.takeAt(0)
         widget = item.widget() if item is not None else None
