@@ -236,11 +236,18 @@ nodale (une seule entrée d'historique).
   - replier ou déplier (bouton « − » / « + » ou menu contextuel) est
     annulable et marque le projet comme modifié : l'état est enregistré
     avec lui. Le double-clic ouvre la fiche de l'opération (voir plus bas) ;
-  - une flèche relie les éléments **visibles** qui représentent ses
-    extrémités : l'opération elle-même, ou le groupe replié le plus
-    extérieur qui la cache. Une flèche dont les deux extrémités sont
-    cachées dans le même groupe n'est pas tracée, et plusieurs
-    dépendances entre les mêmes éléments visibles n'en font qu'une.
+  - une flèche représente une seule dépendance, entre deux éléments du
+    même cadre (ou du premier niveau) : ses extrémités sont sœurs. Elle
+    est cachée avec elles dans un groupe replié ;
+  - les **ports** d'un groupe déplié (au milieu des bords gauche et droit
+    de son cadre) sont l'entrée et la sortie visibles de son contenu : des
+    liaisons **déduites**, en pointillés fins et sans pointe, vont du
+    côté intérieur du port d'entrée vers chaque enfant sans prédécesseur
+    parmi ses sœurs, et de chaque enfant sans successeur vers le côté
+    intérieur du port de sortie. Elles ne sont ni sélectionnables ni
+    cliquables, ne sont pas enregistrées et suivent les modifications
+    (annuler / rétablir compris). Elles sont calculées sans Qt par
+    `app.group_port_links`. Un groupe replié n'en montre pas ;
   - pendant qu'on déplace la sélection à la souris, l'élément visé (le
     cadre déplié, le groupe replié ou l'opération le plus haut sous la
     souris, hors éléments déplacés) est entouré en **vert** si elle peut
@@ -361,8 +368,7 @@ nodale (une seule entrée d'historique).
   tous les éléments pendant qu'on glisse une liaison (le port où elle
   s'accrocherait est alors rempli). Un port caché n'est pas cliquable.
 - Une flèche part du port de sortie de l'élément amont et arrive au port
-  d'entrée de l'élément aval (les éléments visibles qui représentent ses
-  extrémités). C'est une courbe de Bézier horizontale : elle quitte la
+  d'entrée de l'élément aval, deux éléments sœurs. C'est une courbe de Bézier horizontale : elle quitte la
   sortie vers la droite et entre dans l'entrée par la gauche, la pointe
   sur le bord du port ; une liaison « à rebours » (aval à gauche de
   l'amont) fait une boucle lisible.
@@ -378,7 +384,8 @@ nodale (une seule entrée d'historique).
   liaison est permise, en **rouge** sinon, avec la raison à côté de la
   souris ; sur une cible valide, la flèche s'accroche à son port. Relâcher
   sur une cible refusée ou dans le vide ne fait rien ; Échap annule.
-  L'élément glissé lui-même n'est pas entouré.
+  L'élément glissé lui-même n'est pas entouré. Un élément d'un autre
+  niveau est entouré en rouge, avec le groupe à relier à la place.
 - La règle est dans `app.link_refusal` (sans Qt) : refus d'une opération
   vers elle-même, d'un doublon, d'une liaison entre un groupe et l'un de
   ses descendants, d'une liaison entre opérations qui ne sont pas sœurs
@@ -393,8 +400,9 @@ nodale (une seule entrée d'historique).
   supprime quand même leurs dépendances. Suppr, **Édition > Supprimer** ou le menu
   contextuel suppriment ensemble les flèches et les opérations
   sélectionnées, en une seule entrée d'historique
-  (`app.remove_elements`). Une flèche qui représente plusieurs dépendances
-  (vers un groupe replié) les supprime toutes.
+  (`app.remove_elements`). Les liaisons déduites entre les ports d'un
+  groupe et ses enfants ne se sélectionnent pas : on supprime les
+  dépendances entre enfants, ou celles du groupe.
 
 ### Avertissements de validation
 

@@ -72,12 +72,32 @@ class ArrowItem(QGraphicsPathItem):
         return rect.adjusted(-margin, -margin, margin, margin)
 
 
-class DependencyEdge(ArrowItem):
+class AttachedArrow(ArrowItem):
+    """Arrow between two items, redrawn when either of them moves."""
+
+    def __init__(self, source: OperationItem, target: OperationItem) -> None:
+        super().__init__()
+        self.source = source
+        self.target = target
+        source.attach_edge(self)
+        target.attach_edge(self)
+
+    def detach(self) -> None:
+        """Unlink the arrow from its items before removing it."""
+        self.source.detach_edge(self)
+        self.target.detach_edge(self)
+
+    def adjust(self) -> None:
+        """Redraw the arrow after an item moved or resized."""
+        raise NotImplementedError
+
+
+class DependencyEdge(AttachedArrow):
     """Arrow from the upstream item's output port to the downstream item's input.
 
-    An end of a dependency hidden in a collapsed group is shown by that
-    group, so one arrow can stand for several dependencies: deleting the
-    arrow deletes all of them.
+    A dependency links siblings: its arrow joins two items of the same
+    frame (or of the top level), and is hidden with them in a collapsed
+    group.
 
     The arrow is selected only by a click near it (or ``select``), never
     by the rubber band, and is then drawn thicker and in the selection
@@ -86,28 +106,19 @@ class DependencyEdge(ArrowItem):
 
     def __init__(
         self,
-        dependencies: tuple[Dependency, ...],
+        dependency: Dependency,
         source: OperationItem,
         target: OperationItem,
     ) -> None:
-        super().__init__()
-        self.dependencies = dependencies
-        self.source = source
-        self.target = target
+        super().__init__(source, target)
+        self.dependency = dependency
         self._may_select = False
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
         self.setZValue(0)
-        source.attach_edge(self)
-        target.attach_edge(self)
         self.adjust()
 
-    def detach(self) -> None:
-        """Unlink the edge from its nodes before removing it."""
-        self.source.detach_edge(self)
-        self.target.detach_edge(self)
-
+    @override
     def adjust(self) -> None:
-        """Redraw the arrow after an item moved or resized."""
         self.set_ends(
             self.source.output_port.scenePos(), self.target.input_port.scenePos()
         )
@@ -168,6 +179,58 @@ class DependencyEdge(ArrowItem):
         color = style.EDGE_SELECTED if selected else style.EDGE_COLOR
         width = style.EDGE_SELECTED_WIDTH if selected else style.EDGE_WIDTH
         self.draw(painter, QPen(color, width))
+
+
+class PortLink(AttachedArrow):
+    """Link deduced between a group's port and one of its children.
+
+    From the input port of an expanded group (inner side of its frame) to
+    a child without predecessor among its siblings, or from a child
+    without successor to the output port. Drawn thin and dashed; it is
+    neither selectable nor clickable, and never recorded. It joins the
+    edges of the two ports, without arrow head: the frame is often close
+    to its children, so the curve keeps no minimal offset.
+    """
+
+    def __init__(self, frame: OperationItem, child: OperationItem, side: PortSide):
+        if side is PortSide.INPUT:
+            super().__init__(frame, child)
+        else:
+            super().__init__(child, frame)
+        self.side = side
+        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.setAcceptHoverEvents(False)
+        self.setZValue(0)
+        self.adjust()
+
+    @override
+    def adjust(self) -> None:
+        radius = QPointF(style.PORT_RADIUS, 0)
+        if self.side is PortSide.INPUT:
+            start = self.source.input_port.scenePos() + radius
+            end = self.target.input_port.scenePos() - radius
+        else:
+            start = self.source.output_port.scenePos() + radius
+            end = self.target.output_port.scenePos() - radius
+        self.prepareGeometryChange()
+        self.setPath(link_path(start, end, min_offset=0.0))
+
+    @override
+    def shape(self) -> QPainterPath:
+        return QPainterPath()  # never under the mouse
+
+    @override
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionGraphicsItem,
+        widget: QWidget | None = None,
+    ) -> None:
+        pen = QPen(style.PORT_LINK_COLOR, style.PORT_LINK_WIDTH)
+        pen.setStyle(Qt.PenStyle.DashLine)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(pen)
+        painter.drawPath(self.path())
 
 
 class LinkPreview(ArrowItem):
@@ -238,14 +301,16 @@ class LinkPreview(ArrowItem):
         self.draw(painter, pen)
 
 
-def link_path(start: QPointF, end: QPointF) -> QPainterPath:
+def link_path(
+    start: QPointF, end: QPointF, min_offset: float = MIN_CURVE_OFFSET
+) -> QPainterPath:
     """Curve from an output port at ``start`` to an input port at ``end``.
 
     A horizontal cubic Bézier curve: it leaves ``start`` to the right and
     enters ``end`` from the left, so that an arrow going backwards (end
     left of start) still reads well.
     """
-    offset = max(MIN_CURVE_OFFSET, abs(end.x() - start.x()) / 2)
+    offset = max(min_offset, abs(end.x() - start.x()) / 2)
     path = QPainterPath(start)
     path.cubicTo(start + QPointF(offset, 0), end - QPointF(offset, 0), end)
     return path
