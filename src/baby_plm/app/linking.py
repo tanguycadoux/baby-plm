@@ -4,7 +4,13 @@ from enum import Enum
 
 from baby_plm.app.commands import AddDependency
 from baby_plm.app.undo_stack import UndoStack
-from baby_plm.domain import Dependency, OperationId, Project, would_create_cycle
+from baby_plm.domain import (
+    Dependency,
+    OperationId,
+    Project,
+    lift_link,
+    would_create_cycle,
+)
 
 
 class LinkRefusal(Enum):
@@ -14,10 +20,12 @@ class LinkRefusal(Enum):
     """An operation cannot depend on itself."""
     NESTED = "nested"
     """A group cannot be linked to one of its descendants."""
+    NOT_SIBLINGS = "not_siblings"
+    """Only siblings can be linked: the group holding an end is linked instead."""
     DUPLICATE = "duplicate"
     """The dependency already exists."""
     CYCLE = "cycle"
-    """The dependency would close a cycle (checked on the expanded graph)."""
+    """The dependency would close a cycle."""
 
 
 class LinkRefusedError(Exception):
@@ -44,12 +52,34 @@ def link_refusal(
         project.ancestors_of(upstream)
     ):
         return LinkRefusal.NESTED
+    if project.parent_of(upstream) != project.parent_of(downstream):
+        return LinkRefusal.NOT_SIBLINGS
     dependency = Dependency(upstream, downstream)
     if dependency in project.dependencies:
         return LinkRefusal.DUPLICATE
     if would_create_cycle(project, dependency):
         return LinkRefusal.CYCLE
     return None
+
+
+def groups_to_link_instead(
+    project: Project, upstream: OperationId, downstream: OperationId
+) -> tuple[OperationId, ...]:
+    """Groups to link instead of ``upstream -> downstream``, if not siblings.
+
+    The dependency is lifted to the level where its ends are siblings:
+    the result lists the ends that changed (the group holding the
+    upstream end, then the one holding the downstream end). Empty when
+    the operations are siblings, or when one is nested in the other.
+    """
+    lifted = lift_link(upstream, downstream, project.parent_of)
+    if lifted is None:
+        return ()
+    return tuple(
+        group
+        for group, end in zip(lifted, (upstream, downstream), strict=True)
+        if group != end
+    )
 
 
 def link_operations(

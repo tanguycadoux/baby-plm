@@ -7,13 +7,14 @@ from types import MappingProxyType
 
 from baby_plm.domain.dependency import Dependency
 from baby_plm.domain.errors import (
-    AncestorDependencyError,
     BuiltInOperationTypeError,
+    DomainError,
     DuplicateDependencyError,
     DuplicateOperationError,
     DuplicateOperationTypeError,
     DuplicatePrefixError,
     HierarchyCycleError,
+    NonSiblingDependencyError,
     OperationTypeInUseError,
     SelfDependencyError,
     UnknownDependencyError,
@@ -81,7 +82,9 @@ class Project:
     and collapsed states always refer to operations of the project, an operation
     never depends on itself and a dependency exists at most once.
     Operations nest into groups: an operation is never its own ancestor
-    and no dependency links an operation to one of its ancestors.
+    and a dependency only links sibling operations (same parent group, or
+    both at top level): the content of a group is reached through the
+    group itself.
     Graph-level rules (cycles, isolated operations) are checked by the
     validation module.
     """
@@ -217,8 +220,8 @@ class Project:
         self._require_operation(dependency.downstream)
         if dependency.upstream == dependency.downstream:
             raise SelfDependencyError(dependency.upstream)
-        if self._hierarchy.are_nested(dependency.upstream, dependency.downstream):
-            raise AncestorDependencyError(dependency.upstream, dependency.downstream)
+        if not self._are_siblings(dependency.upstream, dependency.downstream):
+            raise NonSiblingDependencyError(dependency.upstream, dependency.downstream)
         if dependency in self._dependencies:
             raise DuplicateDependencyError(dependency.upstream, dependency.downstream)
         _insert(self._dependencies, dependency, None, index)
@@ -335,30 +338,60 @@ class Project:
 
         Return the previous parent. Raise ``HierarchyCycleError`` if the
         operation would become its own ancestor, and
-        ``AncestorDependencyError`` if a dependency would then link an
-        operation and one of its ancestors.
+        ``NonSiblingDependencyError`` if one of its dependencies would then
+        link operations that are not siblings.
         """
-        self._require_operation(operation_id)
-        if parent_id is not None:
-            self._require_operation(parent_id)
-            self._check_can_nest(operation_id, parent_id)
-        return self._hierarchy.set_parent(operation_id, parent_id)
+        return self.set_parents({operation_id: parent_id})[operation_id]
 
-    def _check_can_nest(
-        self, operation_id: OperationId, parent_id: OperationId
-    ) -> None:
-        if parent_id == operation_id or self._hierarchy.is_ancestor(
-            operation_id, parent_id
-        ):
-            raise HierarchyCycleError(operation_id, parent_id)
-        subtree = {operation_id, *self.descendants_of(operation_id)}
-        new_ancestors = {parent_id, *self._hierarchy.ancestors_of(parent_id)}
+    def set_parents(
+        self, parents: Mapping[OperationId, OperationId | None]
+    ) -> dict[OperationId, OperationId | None]:
+        """Move several operations to new parents at once.
+
+        The rules are checked on the final state only, so that linked
+        siblings can move together. Return the previous parent of each
+        moved operation. On error (see ``set_parent``), nothing changes.
+        """
+        for operation_id, parent_id in parents.items():
+            self._require_operation(operation_id)
+            if parent_id is not None:
+                self._require_operation(parent_id)
+        previous = {o: self._hierarchy.parent_of(o) for o in parents}
+        for operation_id, parent_id in parents.items():
+            self._hierarchy.set_parent(operation_id, parent_id)
+        try:
+            self._check_hierarchy(parents)
+        except DomainError:
+            for operation_id, parent_id in previous.items():
+                self._hierarchy.set_parent(operation_id, parent_id)
+            raise
+        return previous
+
+    def _check_hierarchy(self, moved: Mapping[OperationId, OperationId | None]) -> None:
+        for operation_id, parent_id in moved.items():
+            if parent_id is not None and self._closes_hierarchy_loop(operation_id):
+                raise HierarchyCycleError(operation_id, parent_id)
         for dependency in self._dependencies:
-            ends = {dependency.upstream, dependency.downstream}
-            if ends & subtree and ends & new_ancestors:
-                raise AncestorDependencyError(
+            if (dependency.upstream in moved or dependency.downstream in moved) and (
+                not self._are_siblings(dependency.upstream, dependency.downstream)
+            ):
+                raise NonSiblingDependencyError(
                     dependency.upstream, dependency.downstream
                 )
+
+    def _closes_hierarchy_loop(self, operation_id: OperationId) -> bool:
+        """Whether walking up from the operation comes back to it."""
+        seen: set[OperationId] = set()
+        parent = self._hierarchy.parent_of(operation_id)
+        while parent is not None and parent not in seen:
+            if parent == operation_id:
+                return True
+            seen.add(parent)
+            parent = self._hierarchy.parent_of(parent)
+        return False
+
+    def _are_siblings(self, first: OperationId, second: OperationId) -> bool:
+        return self._hierarchy.parent_of(first) == self._hierarchy.parent_of(second)
 
     def _detach(self, operation_id: OperationId, index: int) -> RemovedNode:
         """Remove one operation with its position, parent link and collapsed state."""

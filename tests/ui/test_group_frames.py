@@ -4,12 +4,14 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtWidgets import QGraphicsItem
 from pytestqt.qtbot import QtBot
 
 from baby_plm.app import (
     AddDependency,
     AddOperation,
     Document,
+    RemoveDependency,
     add_operation_images,
     group_operations,
     move_operation_image,
@@ -36,9 +38,10 @@ def document() -> Document:
     stack.push(AddOperation(CUT, Position(0, 0)))
     stack.push(AddOperation(WELD, Position(300, 0)))
     stack.push(AddOperation(PAINT, Position(600, 0)))
-    for upstream, downstream in ((DRILL, CUT), (CUT, WELD), (WELD, PAINT)):
-        stack.push(AddDependency(Dependency(upstream.id, downstream.id)))
-    group_operations(stack, [CUT.id, WELD.id])
+    stack.push(AddDependency(Dependency(CUT.id, WELD.id)))
+    group = group_operations(stack, [CUT.id, WELD.id])
+    for upstream, downstream in ((DRILL.id, group.id), (group.id, PAINT.id)):
+        stack.push(AddDependency(Dependency(upstream, downstream)))
     stack.set_clean()
     return document
 
@@ -281,7 +284,7 @@ def test_collapsed_state_is_saved_with_the_project(
 def test_nested_collapsed_groups_show_the_outermost(
     scene: NodeScene, document: Document, group: OperationId
 ) -> None:
-    outer = group_operations(document.undo_stack, [group, PAINT.id])
+    outer = group_operations(document.undo_stack, [DRILL.id, group, PAINT.id])
     collapse(document, group)
 
     assert scene.node(group).parentItem() is scene.frame(outer.id)
@@ -290,9 +293,8 @@ def test_nested_collapsed_groups_show_the_outermost(
     collapse(document, outer.id)
 
     assert not scene.is_shown(group)
-    assert scene.node(outer.id).group_size == 4
-    edge = scene.edge(Dependency(DRILL.id, CUT.id))
-    assert edge.target is scene.node(outer.id)
+    assert scene.node(outer.id).group_size == 5
+    assert scene.edge_count == 0
 
 
 # Arrows between levels
@@ -305,33 +307,15 @@ def test_arrows_attach_to_the_collapsed_group(
     node = scene.node(group)
 
     assert scene.edge_count == 2
-    assert scene.edge(Dependency(DRILL.id, CUT.id)).target is node
-    assert scene.edge(Dependency(WELD.id, PAINT.id)).source is node
+    assert scene.edge(Dependency(DRILL.id, group)).target is node
+    assert scene.edge(Dependency(group, PAINT.id)).source is node
     with pytest.raises(KeyError):
         scene.edge(Dependency(CUT.id, WELD.id))
-
-
-def test_arrows_hidden_by_a_group_are_merged(
-    scene: NodeScene, document: Document, group: OperationId
-) -> None:
-    document.undo_stack.push(AddDependency(Dependency(CUT.id, PAINT.id)))
-    assert scene.edge_count == 4
-
-    collapse(document, group)
-
-    edge = scene.edge(Dependency(CUT.id, PAINT.id))
-    assert edge is scene.edge(Dependency(WELD.id, PAINT.id))
-    assert set(edge.dependencies) == {
-        Dependency(WELD.id, PAINT.id),
-        Dependency(CUT.id, PAINT.id),
-    }
 
 
 def test_arrow_to_an_expanded_group_ends_on_its_frame(
     scene: NodeScene, document: Document, group: OperationId
 ) -> None:
-    document.undo_stack.push(AddDependency(Dependency(group, PAINT.id)))
-
     edge = scene.edge(Dependency(group, PAINT.id))
     frame = scene.frame(group)
     assert edge.source is frame
@@ -340,7 +324,7 @@ def test_arrow_to_an_expanded_group_ends_on_its_frame(
 
 
 def test_arrows_follow_a_moved_frame(scene: NodeScene, group: OperationId) -> None:
-    edge = scene.edge(Dependency(WELD.id, PAINT.id))
+    edge = scene.edge(Dependency(group, PAINT.id))
     before = edge.path().boundingRect()
 
     scene.frame(group).setPos(0, 200)
@@ -351,6 +335,12 @@ def test_arrows_follow_a_moved_frame(scene: NodeScene, group: OperationId) -> No
 # Grouping
 
 
+def unlink(document: Document) -> None:
+    """Remove Cut -> Weld, so that they can leave their group one by one."""
+    document.undo_stack.push(RemoveDependency(Dependency(CUT.id, WELD.id)))
+    document.undo_stack.set_clean()
+
+
 def select(scene: NodeScene, *operation_ids: OperationId) -> None:
     scene.clearSelection()
     for operation_id in operation_ids:
@@ -358,17 +348,17 @@ def select(scene: NodeScene, *operation_ids: OperationId) -> None:
 
 
 def test_group_selection_selects_the_new_frame(
-    scene: NodeScene, document: Document
+    scene: NodeScene, document: Document, group: OperationId
 ) -> None:
-    select(scene, DRILL.id, PAINT.id)
+    select(scene, DRILL.id, group, PAINT.id)
     assert scene.can_group_selection()
 
     scene.group_selection()
 
-    group = document.project.parent_of(DRILL.id)
-    assert group is not None
-    assert scene.selected_operation_ids() == [group]
-    assert scene.node(DRILL.id).parentItem() is scene.frame(group)
+    new_group = document.project.parent_of(DRILL.id)
+    assert new_group is not None
+    assert scene.selected_operation_ids() == [new_group]
+    assert scene.node(DRILL.id).parentItem() is scene.frame(new_group)
 
 
 def test_operations_of_different_groups_cannot_be_grouped(
@@ -385,6 +375,7 @@ def test_operations_of_different_groups_cannot_be_grouped(
 def test_ungroup_selection_keeps_the_operation_in_place(
     scene: NodeScene, document: Document, group: OperationId
 ) -> None:
+    unlink(document)
     select(scene, group)
     assert not scene.can_ungroup_selection()  # the group is at top level
     select(scene, CUT.id)
@@ -426,6 +417,7 @@ def test_ungroup_all_children_keeps_their_places(
 def test_ungroup_a_subgroup_moves_its_content(
     scene: NodeScene, document: Document, group: OperationId
 ) -> None:
+    unlink(document)
     inner = group_operations(document.undo_stack, [WELD.id])
     select(scene, inner.id)
     before = scene.frame(inner.id).scene_rect()
@@ -497,3 +489,121 @@ def test_group_frame_and_collapsed_node_show_a_cover(
     inherited = scene.node(group).cover
     assert inherited is not None
     assert inherited.cacheKey() != own.cacheKey()
+
+
+# Links lifted to the group
+
+
+def test_ungroup_lifts_the_links_to_the_group(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    select(scene, WELD.id)
+    assert scene.can_ungroup_selection()
+
+    scene.ungroup_selection()
+
+    assert Dependency(group, WELD.id) in document.project.dependencies
+    assert scene.edge(Dependency(group, WELD.id)).source is scene.frame(group)
+
+
+def test_ungroup_refused_in_the_middle_of_a_chain_says_why(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    bend = Operation("Bend")
+    stack = document.undo_stack
+    stack.push(AddOperation(bend, Position(600, 0), parent=group))
+    stack.push(AddDependency(Dependency(WELD.id, bend.id)))
+
+    assert not scene.can_ungroup([WELD.id])
+    assert scene.ungroup_action_text([WELD.id]) == (
+        "&Dégrouper (opération au milieu d'une chaîne du groupe : créerait une boucle)"
+    )
+    assert scene.ungroup_action_text([CUT.id]) == "&Dégrouper"
+
+
+def test_group_refused_for_a_loop_says_why(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    assert not scene.can_group([DRILL.id, PAINT.id])
+    assert scene.group_action_text([DRILL.id, PAINT.id]) == (
+        "&Grouper (ses liaisons, remontées au groupe, créeraient une boucle)"
+    )
+
+
+# Links deduced from the group's ports
+
+
+def port_link_ends(scene: NodeScene, group: OperationId) -> set[tuple[str, str]]:
+    """(source, target) labels of the dashed links of the group."""
+    return {
+        (link.source.operation.label, link.target.operation.label)
+        for link in scene.port_links(group)
+    }
+
+
+def test_expanded_group_shows_dashed_links_to_its_ports(
+    scene: NodeScene, group: OperationId
+) -> None:
+    frame = scene.frame(group)
+
+    assert port_link_ends(scene, group) == {
+        ("Nouveau groupe", "Cut"),
+        ("Weld", "Nouveau groupe"),
+    }
+    (entry,) = [link for link in scene.port_links(group) if link.source is frame]
+    start = entry.path().elementAt(0)
+    assert start.x > frame.input_port.scenePos().x()  # inner side of the frame
+    end = entry.path().elementAt(entry.path().elementCount() - 1)
+    port = scene.node(CUT.id).input_port.scenePos()
+    assert QPointF(end.x, end.y) == port - QPointF(style.PORT_RADIUS, 0)
+
+
+def test_port_links_are_not_selectable(
+    view: NodeView, scene: NodeScene, group: OperationId
+) -> None:
+    for link in scene.port_links(group):
+        assert not link.flags() & QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
+        assert link.acceptedMouseButtons() == Qt.MouseButton.NoButton
+        point = link.path().pointAtPercent(0.5)
+        assert link not in scene.items(point)
+
+
+def test_port_links_follow_changes_and_undo(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    stack = document.undo_stack
+    stack.push(RemoveDependency(Dependency(CUT.id, WELD.id)))
+
+    assert port_link_ends(scene, group) == {
+        ("Nouveau groupe", "Cut"),
+        ("Nouveau groupe", "Weld"),
+        ("Cut", "Nouveau groupe"),
+        ("Weld", "Nouveau groupe"),
+    }
+    stack.undo()
+    assert port_link_ends(scene, group) == {
+        ("Nouveau groupe", "Cut"),
+        ("Weld", "Nouveau groupe"),
+    }
+    collapse(document, group)
+    assert scene.port_links(group) == []
+
+
+def test_port_links_follow_a_moved_child(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    (entry,) = [
+        link for link in scene.port_links(group) if link.target is scene.node(CUT.id)
+    ]
+    before = entry.path().boundingRect()
+
+    scene.node(CUT.id).setPos(0, 150)
+
+    assert entry.path().boundingRect() != before
+
+
+def test_one_arrow_per_dependency(scene: NodeScene, group: OperationId) -> None:
+    assert scene.edge_count == 3
+    assert scene.edge(Dependency(CUT.id, WELD.id)).dependency == Dependency(
+        CUT.id, WELD.id
+    )

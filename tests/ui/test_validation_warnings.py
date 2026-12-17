@@ -117,7 +117,7 @@ def test_cycle_outlines_each_of_its_operations(qtbot: QtBot) -> None:
 def test_collapsed_group_carries_the_warnings_of_its_content(
     scene: NodeScene, document: Document
 ) -> None:
-    group = group_operations(document.undo_stack, [PAINT.id, SHIP.id])
+    group = group_operations(document.undo_stack, [CUT.id, WELD.id, PAINT.id, SHIP.id])
     assert not scene.frame(group.id).has_warning  # expanded: its child is outlined
     assert scene.item(SHIP.id).has_warning
     set_group_collapsed(document.undo_stack, group.id, True)
@@ -194,7 +194,7 @@ def test_clicking_a_warning_selects_its_operations(qtbot: QtBot) -> None:
 def test_warning_of_hidden_operation_selects_its_collapsed_group(
     window: MainWindow, document: Document
 ) -> None:
-    group = group_operations(document.undo_stack, [PAINT.id, SHIP.id])
+    group = group_operations(document.undo_stack, [CUT.id, WELD.id, PAINT.id, SHIP.id])
     set_group_collapsed(document.undo_stack, group.id, True)
     window.show_operations([SHIP.id])
     assert selected(window) == [group.id]

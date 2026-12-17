@@ -5,10 +5,10 @@ from dataclasses import replace
 import pytest
 
 from baby_plm.domain import (
-    AncestorDependencyError,
     Dependency,
     DurationMode,
     HierarchyCycleError,
+    NonSiblingDependencyError,
     Operation,
     OperationId,
     Position,
@@ -179,14 +179,33 @@ def test_group_cannot_be_nested_in_a_descendant(project: Project) -> None:
 # Dependencies across levels
 
 
-def test_dependency_between_levels_is_allowed(project: Project) -> None:
+def test_dependency_between_siblings_is_allowed(project: Project) -> None:
     group = add(project, "Group")
     cut = add(project, "Cut", group)
+    weld = add(project, "Weld", group)
     paint = add(project, "Paint")
 
-    project.add_dependency(Dependency(cut, paint))
+    project.add_dependency(Dependency(cut, weld))
+    project.add_dependency(Dependency(group, paint))
 
-    assert project.successors(cut) == (paint,)
+    assert project.successors(cut) == (weld,)
+    assert project.successors(group) == (paint,)
+
+
+def test_dependency_between_levels_is_rejected(project: Project) -> None:
+    group = add(project, "Group")
+    cut = add(project, "Cut", group)
+    other = add(project, "Other")
+    paint = add(project, "Paint", other)
+
+    for dependency in (
+        Dependency(cut, other),
+        Dependency(other, cut),
+        Dependency(cut, paint),
+    ):
+        with pytest.raises(NonSiblingDependencyError):
+            project.add_dependency(dependency)
+    assert project.dependencies == ()
 
 
 def test_dependency_between_group_and_descendant_is_rejected(
@@ -197,7 +216,7 @@ def test_dependency_between_group_and_descendant_is_rejected(
     leaf = add(project, "Leaf", middle)
 
     for dependency in (Dependency(root, leaf), Dependency(leaf, root)):
-        with pytest.raises(AncestorDependencyError):
+        with pytest.raises(NonSiblingDependencyError):
             project.add_dependency(dependency)
     assert project.dependencies == ()
 
@@ -207,23 +226,54 @@ def test_nesting_under_a_linked_operation_is_rejected(project: Project) -> None:
     cut = add(project, "Cut")
     project.add_dependency(Dependency(cut, group))
 
-    with pytest.raises(AncestorDependencyError):
+    with pytest.raises(NonSiblingDependencyError):
         project.set_parent(cut, group)
     assert project.parent_of(cut) is None
 
 
-def test_nesting_a_subtree_under_a_linked_ancestor_is_rejected(
-    project: Project,
-) -> None:
-    outer = add(project, "Outer")
-    target = add(project, "Target", outer)
+def test_leaving_a_linked_sibling_is_rejected(project: Project) -> None:
     group = add(project, "Group")
-    leaf = add(project, "Leaf", group)
-    project.add_dependency(Dependency(outer, leaf))
+    cut = add(project, "Cut", group)
+    weld = add(project, "Weld", group)
+    project.add_dependency(Dependency(cut, weld))
 
-    with pytest.raises(AncestorDependencyError):
-        project.set_parent(group, target)
-    assert project.parent_of(group) is None
+    with pytest.raises(NonSiblingDependencyError):
+        project.set_parent(weld, None)
+    assert project.parent_of(weld) == group
+
+
+def test_linked_siblings_move_together(project: Project) -> None:
+    group = add(project, "Group")
+    cut = add(project, "Cut")
+    weld = add(project, "Weld")
+    project.add_dependency(Dependency(cut, weld))
+
+    previous = project.set_parents({cut: group, weld: group})
+
+    assert previous == {cut: None, weld: None}
+    assert project.children_of(group) == (cut, weld)
+
+
+def test_set_parents_changes_nothing_on_error(project: Project) -> None:
+    group = add(project, "Group")
+    cut = add(project, "Cut")
+    weld = add(project, "Weld")
+    paint = add(project, "Paint")
+    project.add_dependency(Dependency(weld, paint))
+
+    with pytest.raises(NonSiblingDependencyError):
+        project.set_parents({cut: group, weld: group})
+    assert project.children_of(group) == ()
+
+
+def test_set_parents_rejects_a_hierarchy_cycle(project: Project) -> None:
+    first = add(project, "First")
+    second = add(project, "Second")
+
+    with pytest.raises(HierarchyCycleError):
+        project.set_parents({first: second, second: first})
+    assert project.parent_of(first) is None
+    assert project.parent_of(second) is None
 
 
 # Collapsed state
@@ -289,7 +339,7 @@ def nested(project: Project) -> dict[str, OperationId]:
         ("before", "group"),
         ("before", "outside"),
         ("early", "leaf"),
-        ("leaf", "outside"),
+        ("group", "outside"),
         ("outside", "before"),
     ):
         project.add_dependency(Dependency(ids[upstream], ids[downstream]))

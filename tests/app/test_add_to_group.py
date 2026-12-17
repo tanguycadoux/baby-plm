@@ -205,15 +205,58 @@ def test_refuses_a_dependency_with_a_new_ancestor(stack: UndoStack) -> None:
     assert add_to_group_refusal(project, [DRILL.id], inner) is None
 
 
-def test_refuses_a_descendant_linked_to_a_new_ancestor(
+def test_refuses_an_operation_linked_to_the_group(
     stack: UndoStack, group: OperationId
 ) -> None:
     other = group_operations(stack, [PAINT.id]).id
-    stack.push(AddDependency(Dependency(PAINT.id, group)))
+    stack.push(AddDependency(Dependency(other, group)))
 
     assert add_to_group_refusal(stack.project, [other], group) is (
         AddToGroupRefusal.DEPENDENCY
     )
+
+
+def test_links_with_former_siblings_are_lifted_to_the_group(
+    stack: UndoStack, group: OperationId
+) -> None:
+    stack.push(AddDependency(Dependency(CUT.id, PAINT.id)))
+    stack.push(AddDependency(Dependency(PAINT.id, DRILL.id)))
+    stack.set_clean()
+    before = snapshot(stack.project)
+
+    add_to_group(stack, [PAINT.id], group)
+
+    assert stack.project.dependencies == (
+        Dependency(CUT.id, group),
+        Dependency(group, DRILL.id),
+    )
+    assert stack.undo_text == "Ajouter au groupe"
+    stack.undo()
+    assert snapshot(stack.project) == before
+
+
+def test_lifted_links_are_not_duplicated(stack: UndoStack, group: OperationId) -> None:
+    stack.push(AddDependency(Dependency(CUT.id, group)))
+    stack.push(AddDependency(Dependency(CUT.id, PAINT.id)))
+
+    add_to_group(stack, [PAINT.id], group)
+
+    assert stack.project.dependencies == (Dependency(CUT.id, group),)
+
+
+def test_refuses_links_lifted_into_a_cycle(
+    stack: UndoStack, group: OperationId
+) -> None:
+    stack.push(AddDependency(Dependency(CUT.id, PAINT.id)))
+    stack.push(AddDependency(Dependency(PAINT.id, DRILL.id)))
+    stack.set_clean()
+
+    assert add_to_group_refusal(stack.project, [CUT.id, DRILL.id], group) is (
+        AddToGroupRefusal.CYCLE
+    )
+    with pytest.raises(AddToGroupRefusedError):
+        add_to_group(stack, [CUT.id, DRILL.id], group)
+    assert stack.is_clean
 
 
 def test_refusal_rejects_unknown_operations(

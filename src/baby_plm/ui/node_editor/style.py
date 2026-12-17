@@ -19,6 +19,8 @@ LAYOUT_ROW_GAP = 40.0
 ARROW_SIZE = 10.0
 EDGE_WIDTH = 1.5
 EDGE_SELECTED_WIDTH = 3.0
+PORT_LINK_WIDTH = 1.0
+"""Width of the dashed links deduced between a group's ports and its children."""
 EDGE_HIT_WIDTH = 12.0
 """Width of the band around an arrow where a click selects it."""
 
@@ -33,6 +35,7 @@ TEXT_PRIMARY = QColor("#1f2933")
 TEXT_SECONDARY = QColor("#6b7785")
 EDGE_COLOR = QColor("#5f6b7a")
 EDGE_SELECTED = QColor("#2f6fde")
+PORT_LINK_COLOR = QColor("#8a96a3")
 PORT_FILL = QColor("#ffffff")
 PORT_HOVER_FILL = QColor("#2f6fde")
 LINK_PREVIEW = QColor("#5f6b7a")

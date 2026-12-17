@@ -64,12 +64,16 @@ class HierarchyCycleError(DomainError):
         self.parent_id = parent_id
 
 
-class AncestorDependencyError(DomainError):
-    """A dependency cannot link an operation and one of its ancestors."""
+class NonSiblingDependencyError(DomainError):
+    """A dependency can only link sibling operations.
+
+    Siblings share the same parent group, or are both at top level. The
+    content of a group is reached through the group itself.
+    """
 
     def __init__(self, upstream_id: UUID, downstream_id: UUID) -> None:
         super().__init__(
-            f"Dependency between a group and its content: "
+            f"Dependency between operations of different groups: "
             f"{upstream_id} -> {downstream_id}"
         )
         self.upstream_id = upstream_id

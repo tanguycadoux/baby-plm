@@ -31,9 +31,9 @@ def document() -> Document:
     stack.push(AddOperation(DRILL, Position(-300, 200)))
     stack.push(AddOperation(CUT, Position(0, 0)))
     stack.push(AddOperation(WELD, Position(300, 0)))
-    stack.push(AddDependency(Dependency(DRILL.id, CUT.id)))
     stack.push(AddDependency(Dependency(CUT.id, WELD.id)))
-    group_operations(stack, [CUT.id, WELD.id])
+    group = group_operations(stack, [CUT.id, WELD.id])
+    stack.push(AddDependency(Dependency(DRILL.id, group.id)))
     stack.set_clean()
     return document
 

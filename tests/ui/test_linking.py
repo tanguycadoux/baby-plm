@@ -2,14 +2,15 @@
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QKeyEvent, QMouseEvent, QPainterPath
-from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QCursor, QKeyEvent, QMouseEvent, QPainterPath
+from PySide6.QtWidgets import QApplication, QMenu
 from pytestqt.qtbot import QtBot
 
 from baby_plm.app import (
     AddDependency,
     AddOperation,
     Document,
+    RemoveDependency,
     group_operations,
     move_operations,
     set_group_collapsed,
@@ -47,9 +48,10 @@ def document() -> Document:
     stack.push(AddOperation(CUT, Position(0, 0)))
     stack.push(AddOperation(WELD, Position(300, 0)))
     stack.push(AddOperation(PAINT, Position(600, 200)))
-    for upstream, downstream in ((DRILL, CUT), (CUT, WELD), (WELD, PAINT)):
-        stack.push(AddDependency(Dependency(upstream.id, downstream.id)))
-    group_operations(stack, [CUT.id, WELD.id])
+    stack.push(AddDependency(Dependency(CUT.id, WELD.id)))
+    group = group_operations(stack, [CUT.id, WELD.id])
+    for upstream, downstream in ((DRILL.id, group.id), (group.id, PAINT.id)):
+        stack.push(AddDependency(Dependency(upstream, downstream)))
     stack.set_clean()
     return document
 
@@ -292,8 +294,9 @@ def test_link_to_an_expanded_group_links_the_group(
 
     drag_link(view, scene.node(PAINT.id), title)
 
-    # Paint follows Weld, which is in the group: a cycle.
+    # Paint follows the group: a cycle.
     assert not document.is_modified
+    document.undo_stack.push(RemoveDependency(Dependency(DRILL.id, group)))
     drag_link(view, scene.node(DRILL.id), title)
     assert document.project.dependencies[-1] == Dependency(DRILL.id, group)
 
@@ -310,15 +313,18 @@ def test_link_from_a_group_to_its_content_is_refused(
     assert not document.is_modified
 
 
-def test_link_across_levels(
+def test_link_across_levels_is_refused(
     view: NodeView, scene: NodeScene, document: Document
 ) -> None:
-    drag_link(view, scene.node(WELD.id), center_point(view, scene.node(PAINT.id)))
-    assert not document.is_modified  # already linked
+    weld = scene.node(WELD.id)
+    target = center_point(view, weld)
 
-    drag_link(view, scene.node(DRILL.id), center_point(view, scene.node(WELD.id)))
+    start_link(view, scene.node(DRILL.id), target)
 
-    assert document.project.dependencies[-1] == Dependency(DRILL.id, WELD.id)
+    assert weld.highlight is LinkHighlight.INVALID
+    assert scene.link_message() == "Relier plutôt le groupe « Nouveau groupe »"
+    send_mouse(view.viewport(), Release, target, Left)
+    assert not document.is_modified
 
 
 def test_link_from_a_collapsed_group(
@@ -438,16 +444,18 @@ def curve_ends(path: QPainterPath) -> tuple[QPointF, QPointF]:
 def test_arrow_goes_from_output_port_to_input_port(
     scene: NodeScene, group: OperationId
 ) -> None:
-    for dependency in (Dependency(CUT.id, WELD.id), Dependency(DRILL.id, CUT.id)):
+    for dependency in (Dependency(CUT.id, WELD.id), Dependency(DRILL.id, group)):
         edge = scene.edge(dependency)
         start, end = curve_ends(edge.path())
         assert start == edge.source.output_port.scenePos()
         assert end == edge.target.input_port.scenePos()
 
 
-def test_arrow_follows_a_moved_node(scene: NodeScene, document: Document) -> None:
+def test_arrow_follows_a_moved_node(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
     move_operations(document.undo_stack, {PAINT.id: Position(-600, 400)})
-    edge = scene.edge(Dependency(WELD.id, PAINT.id))
+    edge = scene.edge(Dependency(group, PAINT.id))
 
     start, end = curve_ends(edge.path())
 
@@ -472,8 +480,10 @@ def edge_point(view: NodeView, scene: NodeScene, dependency: Dependency) -> QPoi
     return view.mapFromScene(path.pointAtPercent(0.3))
 
 
-def test_click_selects_an_arrow(view: NodeView, scene: NodeScene) -> None:
-    dependency = Dependency(WELD.id, PAINT.id)
+def test_click_selects_an_arrow(
+    view: NodeView, scene: NodeScene, group: OperationId
+) -> None:
+    dependency = Dependency(group, PAINT.id)
     point = edge_point(view, scene, dependency)
 
     send_mouse(view.viewport(), Press, point, Left)
@@ -485,8 +495,10 @@ def test_click_selects_an_arrow(view: NodeView, scene: NodeScene) -> None:
     assert scene.has_selection()
 
 
-def test_click_near_an_arrow_selects_it(view: NodeView, scene: NodeScene) -> None:
-    dependency = Dependency(WELD.id, PAINT.id)
+def test_click_near_an_arrow_selects_it(
+    view: NodeView, scene: NodeScene, group: OperationId
+) -> None:
+    dependency = Dependency(group, PAINT.id)
     point = edge_point(view, scene, dependency) + QPoint(0, 4)
 
     send_mouse(view.viewport(), Press, point, Left)
@@ -509,8 +521,10 @@ def test_rubber_band_selects_nodes_but_not_arrows(
     assert scene.selected_dependencies() == []
 
 
-def test_set_selected_cannot_select_an_arrow(scene: NodeScene) -> None:
-    edge = scene.edge(Dependency(WELD.id, PAINT.id))
+def test_set_selected_cannot_select_an_arrow(
+    scene: NodeScene, group: OperationId
+) -> None:
+    edge = scene.edge(Dependency(group, PAINT.id))
 
     edge.setSelected(True)
 
@@ -519,8 +533,10 @@ def test_set_selected_cannot_select_an_arrow(scene: NodeScene) -> None:
     assert edge.isSelected()
 
 
-def test_delete_selected_arrow(scene: NodeScene, document: Document) -> None:
-    dependency = Dependency(WELD.id, PAINT.id)
+def test_delete_selected_arrow(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    dependency = Dependency(group, PAINT.id)
     scene.edge(dependency).select()
 
     scene.delete_selection()
@@ -532,10 +548,10 @@ def test_delete_selected_arrow(scene: NodeScene, document: Document) -> None:
 
 
 def test_delete_arrows_and_operations_together(
-    scene: NodeScene, document: Document
+    scene: NodeScene, document: Document, group: OperationId
 ) -> None:
     before = document.project.dependencies
-    scene.edge(Dependency(WELD.id, PAINT.id)).select()
+    scene.edge(Dependency(group, PAINT.id)).select()
     scene.node(DRILL.id).setSelected(True)
 
     scene.delete_selection()
@@ -545,24 +561,6 @@ def test_delete_arrows_and_operations_together(
     document.undo_stack.undo()
     assert document.project.dependencies == before
     assert DRILL.id in document.project.operations
-
-
-def test_deleting_a_merged_arrow_removes_all_its_dependencies(
-    scene: NodeScene, document: Document, group: OperationId
-) -> None:
-    document.undo_stack.push(AddDependency(Dependency(DRILL.id, WELD.id)))
-    set_group_collapsed(document.undo_stack, group, True)
-    edge = scene.edge(Dependency(DRILL.id, CUT.id))
-    assert len(edge.dependencies) == 2
-
-    edge.select()
-    scene.delete_selection()
-
-    # The arrows hidden in the group or leaving it are kept.
-    assert document.project.dependencies == (
-        Dependency(CUT.id, WELD.id),
-        Dependency(WELD.id, PAINT.id),
-    )
 
 
 def test_delete_action_follows_arrow_selection(qtbot: QtBot) -> None:
@@ -591,3 +589,123 @@ def test_long_link_goes_straight_along_its_row_before_bending() -> None:
     assert path.elementAt(1).x == pytest.approx(bend_start.x())
     assert path.elementAt(1).y == pytest.approx(bend_start.y())
     assert path.currentPosition() == end
+
+
+# Inserting an operation on an arrow
+
+
+def inserted(
+    document: Document, upstream: OperationId, downstream: OperationId
+) -> OperationId:
+    """The operation inserted between ``upstream`` and ``downstream``."""
+    project = document.project
+    assert Dependency(upstream, downstream) not in project.dependencies
+    (new,) = set(project.successors(upstream)) & set(project.predecessors(downstream))
+    return new
+
+
+def test_double_click_on_an_arrow_inserts_an_operation(
+    view: NodeView, scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    point = edge_point(view, scene, Dependency(group, PAINT.id))
+    center = view.mapToScene(point)
+
+    send_mouse(view.viewport(), QEvent.Type.MouseButtonDblClick, point, Left)
+
+    new = inserted(document, group, PAINT.id)
+    assert document.project.parent_of(new) is None
+    assert scene.selected_operation_ids() == [new]
+    assert scene.node(new).center() == center
+    assert document.undo_stack.undo_text == "Insérer une opération"
+    document.undo_stack.undo()
+    assert Dependency(group, PAINT.id) in document.project.dependencies
+    assert not document.is_modified
+
+
+def test_double_click_on_an_arrow_in_a_group_inserts_in_the_group(
+    view: NodeView, scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    point = edge_point(view, scene, Dependency(CUT.id, WELD.id))
+
+    send_mouse(view.viewport(), QEvent.Type.MouseButtonDblClick, point, Left)
+
+    new = inserted(document, CUT.id, WELD.id)
+    assert document.project.parent_of(new) == group
+    assert scene.node(new).parentItem() is scene.frame(group)
+
+
+def test_arrow_menu_inserts_an_operation(
+    scene: NodeScene, document: Document, group: OperationId
+) -> None:
+    edge = scene.edge(Dependency(group, PAINT.id))
+    position = edge.path().pointAtPercent(0.4)
+    menu = QMenu()
+
+    scene.fill_edge_menu(menu, edge, position)
+    actions = [a for a in menu.actions() if not a.isSeparator()]
+    assert [a.text() for a in actions] == ["&Insérer une opération", "&Supprimer"]
+    actions[0].trigger()
+
+    new = inserted(document, group, PAINT.id)
+    assert scene.node(new).center() == position
+
+
+@pytest.fixture
+def window(qtbot: QtBot) -> MainWindow:
+    """Cut -> Weld, far apart, in a shown window."""
+    window = MainWindow(prompts=FakePrompts(save_choice=SaveChoice.DISCARD))
+    qtbot.addWidget(window)
+    stack = window.document.undo_stack
+    stack.push(AddOperation(CUT, Position(0, 0)))
+    stack.push(AddOperation(WELD, Position(600, 0)))
+    stack.push(AddDependency(Dependency(CUT.id, WELD.id)))
+    window.resize(1200, 700)
+    window.show()
+    window.node_view.fit_all()
+    return window
+
+
+def put_mouse(monkeypatch: pytest.MonkeyPatch, window: MainWindow, at: QPoint) -> None:
+    viewport = window.node_view.viewport()
+    monkeypatch.setattr(QCursor, "pos", lambda: viewport.mapToGlobal(at))
+
+
+def test_insert_key_over_an_arrow_inserts_under_the_mouse(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene = window.node_scene
+    point = edge_point(window.node_view, scene, Dependency(CUT.id, WELD.id))
+    put_mouse(monkeypatch, window, point)
+
+    window.new_operation_action.trigger()
+
+    new = inserted(window.document, CUT.id, WELD.id)
+    assert scene.node(new).center() == window.node_view.mapToScene(point)
+
+
+def test_insert_key_with_a_selected_arrow_inserts_in_its_middle(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene = window.node_scene
+    edge = scene.edge(Dependency(CUT.id, WELD.id))
+    middle = edge.path().pointAtPercent(0.5)
+    edge.select()
+    put_mouse(monkeypatch, window, QPoint(-50, -50))  # outside the view
+
+    window.new_operation_action.trigger()
+
+    new = inserted(window.document, CUT.id, WELD.id)
+    assert scene.node(new).center() == middle
+    assert scene.selected_operation_ids() == [new]
+
+
+def test_insert_key_elsewhere_creates_an_unlinked_operation(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    put_mouse(monkeypatch, window, QPoint(5, 5))
+
+    window.new_operation_action.trigger()
+
+    project = window.document.project
+    assert len(project.operations) == 3
+    assert project.dependencies == (Dependency(CUT.id, WELD.id),)

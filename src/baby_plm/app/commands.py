@@ -1,5 +1,7 @@
 """Concrete commands editing operations, dependencies, layout and operation types."""
 
+from collections.abc import Mapping
+
 from baby_plm.app.command import Command
 from baby_plm.domain import (
     Dependency,
@@ -134,6 +136,27 @@ class SetParent(Command):
 
     def undo(self, project: Project) -> None:
         project.set_parent(self._operation_id, self._old)
+
+
+class SetParents(Command):
+    """Move several operations to new parents at once.
+
+    Linked siblings moving together stay linked: the domain only checks
+    the final state.
+    """
+
+    text = "Changer le groupe des opérations"
+
+    def __init__(self, parents: Mapping[OperationId, OperationId | None]) -> None:
+        self._new = dict(parents)
+        self._old: dict[OperationId, OperationId | None] | None = None
+
+    def redo(self, project: Project) -> None:
+        self._old = project.set_parents(self._new)
+
+    def undo(self, project: Project) -> None:
+        assert self._old is not None, "undo called before redo"
+        project.set_parents(self._old)
 
 
 class ReorderOperation(Command):

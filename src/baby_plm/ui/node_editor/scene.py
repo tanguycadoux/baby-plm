@@ -27,6 +27,7 @@ from baby_plm.app import (
     Box,
     Distribution,
     Document,
+    GroupingRefusal,
     LayoutMetrics,
     Offset,
     add_to_group,
@@ -47,6 +48,10 @@ from baby_plm.app import (
     duplicate_operations,
     encode_clipboard,
     group_operations,
+    group_port_links,
+    group_refusal,
+    groups_to_link_instead,
+    insert_operation,
     link_operations,
     link_refusal,
     make_group,
@@ -60,6 +65,7 @@ from baby_plm.app import (
     set_operations_type,
     ungroup_operation,
     ungroup_operations,
+    ungroup_refusal,
     validation_warnings,
 )
 from baby_plm.domain import (
@@ -74,7 +80,7 @@ from baby_plm.domain import (
 from baby_plm.persistence import ProjectFileError
 from baby_plm.ui import strings
 from baby_plm.ui.node_editor import style
-from baby_plm.ui.node_editor.edge_item import DependencyEdge, LinkPreview
+from baby_plm.ui.node_editor.edge_item import DependencyEdge, LinkPreview, PortLink
 from baby_plm.ui.node_editor.frame_item import GroupFrame
 from baby_plm.ui.node_editor.node_item import OperationNode
 from baby_plm.ui.node_editor.operation_item import (
@@ -109,7 +115,8 @@ LAYOUT_METRICS = LayoutMetrics(
 )
 """Sizes of the items, for the automatic layout."""
 
-EdgeKey = tuple[OperationId, OperationId]
+PortLinkKey = tuple[OperationId, OperationId, PortSide]
+"""Group, child and port of a link deduced inside an expanded group."""
 
 
 def default_position(index: int) -> Position:
@@ -164,8 +171,8 @@ class NodeScene(QGraphicsScene):
         self._unsubscribe: Callable[[], None] = lambda: None
         self._items: dict[OperationId, OperationItem] = {}
         self._covers: dict[ImageRef, QPixmap] = {}
-        self._edges: dict[EdgeKey, DependencyEdge] = {}
-        self._edge_keys: dict[Dependency, EdgeKey] = {}
+        self._edges: dict[Dependency, DependencyEdge] = {}
+        self._port_links: dict[PortLinkKey, PortLink] = {}
         self._placed: dict[OperationId, QPointF] = {}
         """Scene position of each item as last placed from the project."""
         self._link: LinkPreview | None = None
@@ -213,21 +220,13 @@ class NodeScene(QGraphicsScene):
 
     def edge(self, dependency: Dependency) -> DependencyEdge:
         """Arrow standing for the dependency."""
-        return self._edges[self._edge_keys[dependency]]
+        return self._edges[dependency]
 
     def selected_dependencies(self) -> list[Dependency]:
-        """Dependencies of the selected arrows, in project order.
-
-        An arrow standing for several dependencies gives all of them.
-        """
+        """Dependencies of the selected arrows, in project order."""
         if self._document is None:
             return []
-        selected = {
-            d
-            for edge in self._edges.values()
-            if edge.isSelected()
-            for d in edge.dependencies
-        }
+        selected = {d for d, edge in self._edges.items() if edge.isSelected()}
         return [d for d in self._document.project.dependencies if d in selected]
 
     def has_selection(self) -> bool:
@@ -408,32 +407,65 @@ class NodeScene(QGraphicsScene):
     def _sync_edges(
         self, project: Project, shown: dict[OperationId, OperationId]
     ) -> None:
-        wanted: dict[EdgeKey, list[Dependency]] = {}
-        self._edge_keys = {}
-        for dependency in project.dependencies:
-            key = (shown[dependency.upstream], shown[dependency.downstream])
-            if key[0] != key[1]:
-                wanted.setdefault(key, []).append(dependency)
-                self._edge_keys[dependency] = key
-        for key, edge in list(self._edges.items()):
+        """One arrow per dependency whose (sibling) ends are both visible."""
+        wanted = [
+            d
+            for d in project.dependencies
+            if shown[d.upstream] == d.upstream and shown[d.downstream] == d.downstream
+        ]
+        for dependency, edge in list(self._edges.items()):
             if (
-                key not in wanted
-                or edge.source is not self._items.get(key[0])
-                or edge.target is not self._items.get(key[1])
+                dependency not in wanted
+                or edge.source is not self._items.get(dependency.upstream)
+                or edge.target is not self._items.get(dependency.downstream)
             ):
-                del self._edges[key]
+                del self._edges[dependency]
                 edge.detach()
                 self.removeItem(edge)
-        for key, dependencies in wanted.items():
-            existing = self._edges.get(key)
-            if existing is not None:
-                existing.dependencies = tuple(dependencies)
+        for dependency in wanted:
+            if dependency in self._edges:
                 continue
             edge = DependencyEdge(
-                tuple(dependencies), self._items[key[0]], self._items[key[1]]
+                dependency,
+                self._items[dependency.upstream],
+                self._items[dependency.downstream],
             )
-            self._edges[key] = edge
+            self._edges[dependency] = edge
             self.addItem(edge)
+        self._sync_port_links(project)
+
+    def _sync_port_links(self, project: Project) -> None:
+        """Dashed links from each expanded group's ports to its children.
+
+        The input port leads to the children without predecessor among
+        their siblings, the children without successor lead to the output
+        port (``app.group_port_links``).
+        """
+        wanted: dict[PortLinkKey, tuple[OperationItem, OperationItem]] = {}
+        for group_id, frame in self._items.items():
+            if not isinstance(frame, GroupFrame):
+                continue
+            entries, exits = group_port_links(project, group_id)
+            for child_id in entries:
+                child = self._items[child_id]
+                wanted[group_id, child_id, PortSide.INPUT] = (frame, child)
+            for child_id in exits:
+                child = self._items[child_id]
+                wanted[group_id, child_id, PortSide.OUTPUT] = (child, frame)
+        for key, link in list(self._port_links.items()):
+            if wanted.get(key) != (link.source, link.target):
+                del self._port_links[key]
+                link.detach()
+                self.removeItem(link)
+        for key in wanted.keys() - self._port_links.keys():
+            frame_id, child_id, side = key
+            link = PortLink(self._items[frame_id], self._items[child_id], side)
+            self._port_links[key] = link
+            self.addItem(link)
+
+    def port_links(self, group_id: OperationId) -> list[PortLink]:
+        """Dashed links drawn inside the frame of an expanded group."""
+        return [link for key, link in self._port_links.items() if key[0] == group_id]
 
     def _clear(self) -> None:
         self.cancel_link()
@@ -441,7 +473,7 @@ class NodeScene(QGraphicsScene):
         self._set_drop_target(None, None, QPointF())
         self._items.clear()  # first: clearing the scene signals a selection change
         self._edges.clear()
-        self._edge_keys.clear()
+        self._port_links.clear()
         self._placed.clear()
         self.clear()
 
@@ -720,8 +752,15 @@ class NodeScene(QGraphicsScene):
             )
             self._link.follow(target.port(opposite).scenePos(), position)
         else:
-            self._link.set_state(False, strings.link_refusal(refusal))
+            project = self._document.project
+            groups = groups_to_link_instead(project, upstream, downstream)
+            labels = [project.get_operation(g).label for g in groups]
+            self._link.set_state(False, strings.link_refusal(refusal, labels))
             self._link.follow(position, position)
+
+    def link_message(self) -> str:
+        """Reason shown while dragging a link to a refused target, else empty."""
+        return "" if self._link is None else self._link.message
 
     def end_link(self, position: QPointF) -> Dependency | None:
         """Drop the dragged arrow at ``position``: link to the target if allowed.
@@ -822,6 +861,26 @@ class NodeScene(QGraphicsScene):
             return
         group = group_operations(self._document.undo_stack, operation_ids)
         self.select_operations([group.id])
+
+    def group_action_text(self, operation_ids: list[OperationId]) -> str:
+        """« Grouper », with the reason when lifting the links would loop."""
+        refused = (
+            self._document is not None
+            and group_refusal(self._document.project, operation_ids)
+            is GroupingRefusal.CYCLE
+        )
+        reason = strings.GROUP_CYCLE if refused else ""
+        return strings.with_reason(strings.ACTION_GROUP, reason)
+
+    def ungroup_action_text(self, operation_ids: list[OperationId]) -> str:
+        """« Dégrouper », with the reason when lifting the links would loop."""
+        refused = (
+            self._document is not None
+            and ungroup_refusal(self._document.project, operation_ids)
+            is GroupingRefusal.CYCLE
+        )
+        reason = strings.UNGROUP_CYCLE if refused else ""
+        return strings.with_reason(strings.ACTION_UNGROUP, reason)
 
     def can_ungroup_selection(self) -> bool:
         return self.can_ungroup(self.selected_operation_ids())
@@ -1149,6 +1208,39 @@ class NodeScene(QGraphicsScene):
         self._items[operation.id].setSelected(True)
         return operation.id
 
+    def insert_operation_on(
+        self, edge: DependencyEdge, center: QPointF | None = None
+    ) -> OperationId | None:
+        """Insert an operation on the arrow, centered on ``center``, and select it.
+
+        Without ``center``, the operation is centered on the middle of the
+        arrow. ``A -> B`` becomes ``A -> new -> B``, as one history entry.
+        """
+        if self._document is None:
+            return None
+        if center is None:
+            center = edge.path().pointAtPercent(0.5)
+        top_left = Position(
+            center.x() - style.NODE_WIDTH / 2, center.y() - style.NODE_HEIGHT / 2
+        )
+        operation = insert_operation(
+            self._document.undo_stack,
+            edge.dependency,
+            strings.NEW_OPERATION_LABEL,
+            top_left,
+        )
+        self.clearSelection()
+        self._items[operation.id].setSelected(True)
+        return operation.id
+
+    def edge_at(self, position: QPointF) -> DependencyEdge | None:
+        """Arrow at ``position`` (scene coordinates), if no item covers it."""
+        return self._edge_at(position)
+
+    def selected_edges(self) -> list[DependencyEdge]:
+        """Selected arrows, in project order."""
+        return [self._edges[d] for d in self.selected_dependencies()]
+
     def delete_selection(self) -> None:
         """Remove the selected operations and arrows, as one history entry.
 
@@ -1172,6 +1264,11 @@ class NodeScene(QGraphicsScene):
     def mouseDoubleClickEvent(self, event: QGraphicsSceneMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             position = event.scenePos()
+            edge = self._edge_at(position)
+            if edge is not None:
+                self.insert_operation_on(edge, position)
+                event.accept()
+                return
             if self._is_background(position):
                 self.create_operation_at(position)
                 event.accept()
@@ -1198,8 +1295,7 @@ class NodeScene(QGraphicsScene):
             if not edge.isSelected():
                 self.clearSelection()
                 edge.select()
-            delete = menu.addAction(strings.ACTION_DELETE)
-            delete.triggered.connect(self.delete_selection)
+            self.fill_edge_menu(menu, edge, position)
         elif item is None:
             create = menu.addAction(strings.ACTION_NEW_OPERATION)
             create.triggered.connect(lambda: self.create_operation_at(position))
@@ -1213,6 +1309,16 @@ class NodeScene(QGraphicsScene):
             )
         menu.exec(event.screenPos())
         event.accept()
+
+    def fill_edge_menu(
+        self, menu: QMenu, edge: DependencyEdge, position: QPointF
+    ) -> None:
+        """Fill the context menu of an arrow opened at ``position``."""
+        insert = menu.addAction(strings.ACTION_INSERT_OPERATION)
+        insert.triggered.connect(lambda: self.insert_operation_on(edge, position))
+        menu.addSeparator()
+        delete = menu.addAction(strings.ACTION_DELETE)
+        delete.triggered.connect(self.delete_selection)
 
     def fill_operation_menu(
         self,
@@ -1229,11 +1335,11 @@ class NodeScene(QGraphicsScene):
         """
         self._add_clipboard_actions(menu, operation_ids, paste_at)
         menu.addSeparator()
-        group = menu.addAction(strings.ACTION_GROUP)
+        group = menu.addAction(self.group_action_text(operation_ids))
         group.setShortcut(GROUP_SHORTCUT)
         group.setEnabled(self.can_group(operation_ids))
         group.triggered.connect(lambda: self.group(operation_ids))
-        ungroup = menu.addAction(strings.ACTION_UNGROUP)
+        ungroup = menu.addAction(self.ungroup_action_text(operation_ids))
         ungroup.setShortcut(UNGROUP_SHORTCUT)
         ungroup.setEnabled(self.can_ungroup(operation_ids))
         ungroup.triggered.connect(lambda: self.ungroup(operation_ids))

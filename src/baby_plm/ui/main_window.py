@@ -316,15 +316,34 @@ class MainWindow(QMainWindow):
         can_copy = self.node_scene.can_copy_selection()
         for action in (self.cut_action, self.copy_action, self.duplicate_action):
             action.setEnabled(can_copy)
+        selection = self.node_scene.selected_operation_ids()
         self.group_action.setEnabled(self.node_scene.can_group_selection())
+        self.group_action.setText(self.node_scene.group_action_text(selection))
         self.ungroup_action.setEnabled(self.node_scene.can_ungroup_selection())
+        self.ungroup_action.setText(self.node_scene.ungroup_action_text(selection))
 
     def _refresh_paste_action(self) -> None:
         self.paste_action.setEnabled(self.node_scene.can_paste())
 
     def _create_operation(self) -> None:
-        """Create at the mouse if it is over the node view, else at the view center."""
+        """Insert on an arrow, or create at the mouse or at the view center.
+
+        Over an arrow, the operation is inserted on it, under the mouse;
+        else, with a single arrow selected, in its middle. Otherwise it is
+        created at the mouse if it is over the node view, else at the view
+        center.
+        """
         position = self._mouse_scene_position()
+        edge = None if position is None else self.node_scene.edge_at(position)
+        if edge is not None:
+            self.node_scene.insert_operation_on(edge, position)
+            self.node_view.setFocus()
+            return
+        selected = self.node_scene.selected_edges()
+        if len(selected) == 1:
+            self.node_scene.insert_operation_on(selected[0])
+            self.node_view.setFocus()
+            return
         if position is None:
             center = self.node_view.viewport().rect().center()
             position = self.node_view.mapToScene(center)

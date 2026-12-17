@@ -100,17 +100,17 @@ def test_operation_without_duration_counts_as_zero(project: Project) -> None:
     assert group_duration(project, frame) == timedelta(hours=3)
 
 
-def test_dependencies_leaving_the_group_are_ignored(project: Project) -> None:
+def test_dependencies_of_the_group_itself_are_ignored(project: Project) -> None:
     before = add(project, "Order", 10)
     frame = group(project)
     cut = add(project, "Cut", 1, frame)
     weld = add(project, "Weld", 2, frame)
     after = add(project, "Deliver", 10)
-    link(project, before, cut)
-    link(project, weld, after)
+    link(project, cut, weld)
+    link(project, frame, after)
     link(project, before, frame)
 
-    assert group_duration(project, frame) == timedelta(hours=2)
+    assert group_duration(project, frame) == timedelta(hours=3)
 
 
 def test_computed_duration_ignores_the_group_own_estimate(project: Project) -> None:
@@ -146,18 +146,6 @@ def test_nested_manual_group_uses_its_estimate(project: Project) -> None:
     assert group_duration(project, frame) == timedelta(hours=6)
 
 
-def test_dependency_between_descendants_is_projected(project: Project) -> None:
-    frame = group(project)
-    left = add(project, "Left", None, frame, DurationMode.COMPUTED)
-    cut = add(project, "Cut", 1, left)
-    right = add(project, "Right", None, frame, DurationMode.COMPUTED)
-    deep = add(project, "Deep", None, right, DurationMode.COMPUTED)
-    weld = add(project, "Weld", 2, deep)
-    link(project, cut, weld)
-
-    assert group_duration(project, frame) == timedelta(hours=3)
-
-
 def test_dependency_inside_a_computed_child_is_kept(project: Project) -> None:
     frame = group(project)
     sub = add(project, "Sub", None, frame, DurationMode.COMPUTED)
@@ -166,16 +154,6 @@ def test_dependency_inside_a_computed_child_is_kept(project: Project) -> None:
     link(project, cut, bend)
 
     assert group_duration(project, frame) == timedelta(hours=3)
-
-
-def test_dependency_into_manual_group_maps_to_the_group(project: Project) -> None:
-    frame = group(project)
-    cut = add(project, "Cut", 1, frame)
-    sub = add(project, "Sub", 4, frame)
-    weld = add(project, "Weld", 1, sub)
-    link(project, cut, weld)
-
-    assert group_duration(project, frame) == timedelta(hours=5)
 
 
 def test_dependency_inside_a_manual_child_is_ignored(project: Project) -> None:
@@ -202,34 +180,6 @@ def test_dependency_to_computed_group_applies_to_its_contents(
     link(project, sub, weld)
 
     assert group_duration(project, frame) == timedelta(hours=7)
-
-
-def test_interleaved_computed_groups_are_scheduled(project: Project) -> None:
-    frame = group(project)
-    left = add(project, "Left", None, frame, DurationMode.COMPUTED)
-    left_a = add(project, "Left A", 1, left)
-    left_b = add(project, "Left B", 3, left)
-    right = add(project, "Right", None, frame, DurationMode.COMPUTED)
-    right_a = add(project, "Right A", 2, right)
-    right_b = add(project, "Right B", 1, right)
-    link(project, left_a, right_a)
-    link(project, right_b, left_b)
-
-    assert group_duration(project, frame) == timedelta(hours=4)
-
-
-def test_interleaving_with_a_manual_group_is_scheduled(project: Project) -> None:
-    frame = group(project)
-    left = add(project, "Left", None, frame, DurationMode.COMPUTED)
-    left_a = add(project, "Left A", 1, left)
-    left_b = add(project, "Left B", 3, left)
-    right = add(project, "Right", 2, frame)
-    right_a = add(project, "Right A", 5, right)
-    right_b = add(project, "Right B", 5, right)
-    link(project, left_a, right_a)
-    link(project, right_b, left_b)
-
-    assert group_duration(project, frame) == timedelta(hours=6)
 
 
 # Effective duration
@@ -290,16 +240,14 @@ def test_cycle_between_children_is_an_error(project: Project) -> None:
     assert error.value.operation_ids == (cut, bend, weld)
 
 
-def test_interleaved_manual_groups_are_a_cycle(project: Project) -> None:
+def test_crossed_subgroups_are_a_cycle(project: Project) -> None:
     frame = group(project)
-    left = add(project, "Left", 1, frame)
-    left_a = add(project, "Left A", 1, left)
-    left_b = add(project, "Left B", 1, left)
-    right = add(project, "Right", 1, frame)
-    right_a = add(project, "Right A", 1, right)
-    right_b = add(project, "Right B", 1, right)
-    link(project, left_a, right_a)
-    link(project, right_b, left_b)
+    left = add(project, "Left", None, frame, DurationMode.COMPUTED)
+    add(project, "Left A", 1, left)
+    right = add(project, "Right", None, frame, DurationMode.COMPUTED)
+    add(project, "Right A", 1, right)
+    link(project, left, right)
+    link(project, right, left)
 
     with pytest.raises(DependencyCycleError) as error:
         group_duration(project, frame)

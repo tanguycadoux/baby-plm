@@ -1,5 +1,7 @@
 """User-facing texts, grouped here to be translated later."""
 
+from collections.abc import Sequence
+
 from baby_plm.app import (
     AddToGroupRefusal,
     LinkRefusal,
@@ -22,6 +24,7 @@ ACTION_QUIT = "&Quitter"
 ACTION_UNDO = "&Annuler"
 ACTION_REDO = "&Rétablir"
 ACTION_NEW_OPERATION = "Nouvelle &opération"
+ACTION_INSERT_OPERATION = "&Insérer une opération"
 ACTION_DELETE = "&Supprimer"
 ACTION_CUT = "Co&uper"
 ACTION_COPY = "&Copier"
@@ -147,6 +150,11 @@ def window_title(document_name: str) -> str:
     return f"{document_name}[*] - {APP_NAME}"
 
 
+def with_reason(action: str, reason: str) -> str:
+    """Label of a refused action with its reason, e.g. « Grouper (…) »."""
+    return f"{action} ({reason})" if reason else action
+
+
 def with_command(action: str, command_text: str) -> str:
     """Undo/redo label naming the command, e.g. « Annuler Déplacer… »."""
     return f"{action} {command_text}" if command_text else action
@@ -198,11 +206,24 @@ LINK_REFUSALS = {
     LinkRefusal.NESTED: "Un groupe ne peut pas être relié à son contenu",
     LinkRefusal.DUPLICATE: "Ces opérations sont déjà reliées",
     LinkRefusal.CYCLE: "Cette liaison créerait une boucle",
+    LinkRefusal.NOT_SIBLINGS: (
+        "Seules des opérations d'un même groupe peuvent être reliées"
+    ),
 }
 
 
-def link_refusal(reason: LinkRefusal) -> str:
-    """Why a dependency dragged in the node editor is refused."""
+def link_refusal(reason: LinkRefusal, groups: Sequence[str] = ()) -> str:
+    """Why a dependency dragged in the node editor is refused.
+
+    ``groups`` are the labels of the groups to link instead, for
+    operations that are not siblings.
+    """
+    if reason is LinkRefusal.NOT_SIBLINGS:
+        if len(groups) == 1:
+            return f"Relier plutôt le groupe « {groups[0]} »"
+        if groups:
+            names = " et ".join(f"« {group} »" for group in groups)
+            return f"Relier plutôt les groupes {names}"
     return LINK_REFUSALS[reason]
 
 
@@ -213,7 +234,12 @@ ADD_TO_GROUP_REFUSALS = {
     AddToGroupRefusal.DEPENDENCY: (
         "Une opération ne peut pas entrer dans un groupe auquel elle est reliée"
     ),
+    AddToGroupRefusal.CYCLE: "Ses liaisons, remontées au groupe, créeraient une boucle",
 }
+
+# Grouping and leaving a group
+GROUP_CYCLE = "ses liaisons, remontées au groupe, créeraient une boucle"
+UNGROUP_CYCLE = "opération au milieu d'une chaîne du groupe : créerait une boucle"
 
 
 def add_to_group_refusal(reason: AddToGroupRefusal) -> str:

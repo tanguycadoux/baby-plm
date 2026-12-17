@@ -226,74 +226,57 @@ def test_dependency_into_group_without_cycle_is_valid() -> None:
     assert validate(project) == []
 
 
-def test_cycle_through_group_content() -> None:
+def test_cycle_between_groups() -> None:
     project, (a, group, b) = make_project(3)
     nest(project, group, b)
-    link(project, (a, group), (b, a))
+    link(project, (a, group), (group, a))
 
-    assert find_cycles(project) == [(a, b)]
+    assert find_cycles(project) == [(a, group)]
 
 
-def test_cycle_out_of_group() -> None:
-    project, (group, b, c) = make_project(3)
-    nest(project, group, b)
-    link(project, (group, c), (c, b))
+def test_cycle_inside_a_group() -> None:
+    project, (group, b, c, d) = make_project(4)
+    nest(project, group, b, c)
+    link(project, (group, d), (b, c), (c, b))
 
     assert find_cycles(project) == [(b, c)]
 
 
-def test_cycle_between_sibling_groups_contents() -> None:
-    project, (g1, a, g2, b) = make_project(4)
-    nest(project, g1, a)
-    nest(project, g2, b)
-    link(project, (g1, g2), (b, a))
-
-    assert find_cycles(project) == [(a, b)]
-
-
-def test_cycle_through_nested_groups() -> None:
-    project, (outer, inner, leaf, other) = make_project(4)
-    nest(project, outer, inner)
+def test_cycles_are_found_at_every_level() -> None:
+    project, (outer, inner, leaf, other, a, b) = make_project(6)
+    nest(project, outer, inner, a, b)
     nest(project, inner, leaf)
-    link(project, (other, outer), (leaf, other))
+    link(project, (outer, other), (other, outer), (a, b), (b, a))
 
-    assert find_cycles(project) == [(leaf, other)]
+    assert find_cycles(project) == [(outer, other), (a, b)]
 
 
 def test_order_inside_a_group_is_no_cycle() -> None:
     project, (a, group, b, c) = make_project(4)
     nest(project, group, b, c)
-    link(project, (a, group), (b, c), (a, b))
+    link(project, (a, group), (b, c), (group, a))
 
+    assert find_cycles(project) == [(a, group)]
+    project.remove_dependency(Dependency(group, a))
     assert find_cycles(project) == []
 
 
-def test_would_create_cycle_into_group() -> None:
-    project, (a, group, b) = make_project(3)
-    nest(project, group, b)
-    link(project, (a, group))
+def test_would_create_cycle_between_siblings_in_a_group() -> None:
+    project, (group, b, c) = make_project(3)
+    nest(project, group, b, c)
+    link(project, (b, c))
 
-    assert would_create_cycle(project, Dependency(b, a))
-    assert not would_create_cycle(project, Dependency(a, b))
-
-
-def test_would_create_cycle_out_of_nested_group() -> None:
-    project, (outer, inner, leaf, other) = make_project(4)
-    nest(project, outer, inner)
-    nest(project, inner, leaf)
-    link(project, (leaf, other))
-
-    assert would_create_cycle(project, Dependency(other, outer))
-    assert not would_create_cycle(project, Dependency(outer, other))
+    assert would_create_cycle(project, Dependency(c, b))
+    assert not would_create_cycle(project, Dependency(b, c))
 
 
-def test_link_between_group_and_descendant_counts_as_cycle() -> None:
-    project, (outer, inner, leaf) = make_project(3)
-    nest(project, outer, inner)
-    nest(project, inner, leaf)
+def test_would_create_cycle_between_groups() -> None:
+    project, (group, b, c, other) = make_project(4)
+    nest(project, group, b, c)
+    link(project, (group, other), (b, c))
 
-    assert would_create_cycle(project, Dependency(outer, leaf))
-    assert would_create_cycle(project, Dependency(leaf, outer))
+    assert would_create_cycle(project, Dependency(other, group))
+    assert not would_create_cycle(project, Dependency(other, b))
 
 
 def test_group_content_is_linked_through_its_group() -> None:
@@ -306,11 +289,11 @@ def test_group_content_is_linked_through_its_group() -> None:
 
 def test_group_is_linked_through_its_content() -> None:
     project, (outer, inner, leaf, other, lonely) = make_project(5)
-    nest(project, outer, inner)
-    nest(project, inner, leaf)
-    link(project, (leaf, other))
+    nest(project, outer, inner, other)
+    nest(project, inner, leaf, lonely)
+    link(project, (leaf, lonely))
 
-    assert find_isolated_operations(project) == [lonely]
+    assert find_isolated_operations(project) == [other]
 
 
 def test_unlinked_group_and_content_are_isolated() -> None:
