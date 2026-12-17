@@ -247,6 +247,136 @@ def test_history_actions_follow_the_new_document(
     assert window.undo_action.isEnabled()
 
 
+# Recent files
+
+
+def recent_entries(window: MainWindow) -> list[str]:
+    menu = window.recent_files_menu
+    menu.rebuild()
+    return [a.text() for a in menu.actions() if not a.isSeparator()]
+
+
+def test_recent_files_menu_is_under_open(window: MainWindow) -> None:
+    file_menu = window.menuBar().actions()[0].menu()
+    assert file_menu is not None
+    actions = file_menu.actions()  # type: ignore[attr-defined]
+
+    index = actions.index(window.open_action)
+    assert actions[index + 1].menu() is window.recent_files_menu
+    assert window.recent_files_menu.title() == "Fichiers &récents"
+
+
+def test_recent_files_menu_starts_empty(window: MainWindow) -> None:
+    assert recent_entries(window) == ["Aucun fichier récent", "&Vider la liste"]
+    assert not window.recent_files_menu.clear_action.isEnabled()
+
+
+def test_opened_file_becomes_recent(
+    window: MainWindow, prompts: FakePrompts, tmp_path: Path
+) -> None:
+    prompts.open_path = saved_file(tmp_path)
+
+    window.open_document()
+
+    assert window.recent_files.paths == [prompts.open_path]
+    assert recent_entries(window) == [
+        f"&1 saved.bplm ({tmp_path})",
+        "&Vider la liste",
+    ]
+
+
+def test_saved_file_becomes_recent(
+    window: MainWindow, prompts: FakePrompts, tmp_path: Path
+) -> None:
+    prompts.save_path = tmp_path / "new"
+
+    window.save_document()
+
+    assert window.recent_files.paths == [tmp_path / "new.bplm"]
+
+
+def test_failed_open_is_not_recent(
+    window: MainWindow, prompts: FakePrompts, tmp_path: Path
+) -> None:
+    prompts.open_path = tmp_path / "broken.bplm"
+    prompts.open_path.write_bytes(b"not a zip")
+
+    window.open_document()
+
+    assert window.recent_files.paths == []
+
+
+def test_choosing_a_recent_file_opens_it(
+    window: MainWindow, prompts: FakePrompts, tmp_path: Path
+) -> None:
+    path = saved_file(tmp_path)
+    window.recent_files.add(path)
+    window.recent_files_menu.rebuild()
+
+    window.recent_files_menu.actions()[0].trigger()
+
+    assert window.document.path == path
+    assert len(window.document.project.operations) == 1
+
+
+def test_recent_file_asks_to_save_changes_first(
+    window: MainWindow, prompts: FakePrompts, tmp_path: Path
+) -> None:
+    path = saved_file(tmp_path)
+    previous = window.document
+    modify(window)
+
+    window.open_recent_file(path)
+
+    assert prompts.save_questions == ["Sans titre"]
+    assert window.document is previous
+
+
+def test_unreadable_recent_file_is_reported_and_forgotten(
+    window: MainWindow, prompts: FakePrompts, tmp_path: Path
+) -> None:
+    path = tmp_path / "broken.bplm"
+    path.write_bytes(b"not a zip")
+    window.recent_files.add(path)
+
+    window.open_recent_file(path)
+
+    assert prompts.errors == ["Impossible d'ouvrir le projet"]
+    assert window.recent_files.paths == []
+
+
+def test_clear_recent_files(
+    window: MainWindow, prompts: FakePrompts, tmp_path: Path
+) -> None:
+    window.recent_files.add(saved_file(tmp_path))
+    window.recent_files_menu.rebuild()
+
+    window.recent_files_menu.clear_action.trigger()
+
+    assert window.recent_files.paths == []
+    assert recent_entries(window) == ["Aucun fichier récent", "&Vider la liste"]
+
+
+def test_recent_files_are_kept_between_sessions(
+    qtbot: QtBot, prompts: FakePrompts, tmp_path: Path
+) -> None:
+    path = saved_file(tmp_path)
+    first = MainWindow(prompts=prompts)
+    qtbot.addWidget(first)
+    first.recent_files.add(path)
+
+    second = MainWindow(prompts=prompts)
+    qtbot.addWidget(second)
+
+    assert second.recent_files.paths == [path]
+
+
+def test_recent_file_entries_escape_ampersands() -> None:
+    entry = strings.recent_file_entry(10, Path("/R&D/a&b.bplm"))
+
+    assert entry == "10 a&&b.bplm (/R&&D)"
+
+
 # Close
 
 
