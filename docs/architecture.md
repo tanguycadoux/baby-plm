@@ -614,9 +614,22 @@ Structure de `project.json` (version 3) :
 Le mode présentation est une vue de plus sur le même modèle, pas un modèle à
 part :
 
-- l'**ordre des étapes** est une fonction pure du `domain` : tri topologique
-  avec départage par la position des nœuds, en deux stratégies (par branche
-  ou par niveau) ;
+- l'**ordre des étapes** est une fonction pure du `domain`
+  (`presentation_order`) : tri de Kahn avec départage par la position des
+  nœuds (de gauche à droite, puis de haut en bas ; les nœuds sans position
+  passent après, dans l'ordre d'ajout), en deux stratégies
+  (`PresentationStrategy`) :
+  - **par branche** : une opération par étape ; la branche en cours est
+    poursuivie tant que possible, et une branche arrêtée à une jonction
+    laisse la place à la dernière branche ouverte ;
+  - **par niveau** : les opérations prêtes en même temps forment une étape ;
+- chaque niveau de la hiérarchie est ordonné à part (les dépendances ne
+  relient que des sœurs). Un **groupe** est présenté d'un bloc : une étape
+  l'introduit (titre, description, images), puis son contenu suit. Chaque
+  étape (`PresentationStep`) porte les groupes qui la contiennent, du plus
+  extérieur au plus proche, pour afficher son contexte ;
+- la vue fournit les positions affichées (en disposition automatique, ce ne
+  sont pas celles du projet). Un cycle lève `PresentationCycleError` ;
 - le **diaporama plein écran** et le **parcours caméra** sur le graphe sont
   deux vues `ui` qui consomment cette même suite d'étapes ;
 - l'**export PowerPoint** (`export`) consomme lui aussi cette suite.

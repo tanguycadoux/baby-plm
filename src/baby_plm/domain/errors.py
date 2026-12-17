@@ -142,3 +142,14 @@ class OperationTypeInUseError(DomainError):
         )
         self.type_id = type_id
         self.operation_ids = operation_ids
+
+
+class PresentationCycleError(DomainError):
+    """The operations cannot be ordered: their dependencies form a cycle."""
+
+    def __init__(self, operation_ids: tuple[UUID, ...]) -> None:
+        super().__init__(
+            f"Dependencies form a cycle between {len(operation_ids)} operation(s)"
+        )
+        self.operation_ids = operation_ids
+        """Sibling operations left unordered: the cycle and what follows it."""
