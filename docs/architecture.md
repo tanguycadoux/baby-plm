@@ -661,6 +661,34 @@ Les cycles étant interdits dans l'éditeur, l'ordre existe toujours.
   automatique. Un projet vide ou un cycle empêche le lancement, avec un
   message.
 
+### Parcours caméra
+
+- Menu **Présentation › Parcours caméra…** (Maj+F5) : la même boîte demande
+  la stratégie d'ordre (choix partagé avec le diaporama), puis
+  `ui.camera_tour.CameraTourWindow` s'ouvre en plein écran : une seconde
+  vue (`QGraphicsView`) de la même `NodeScene`, sur fond gris clair.
+- À chaque étape, la vue se recentre et zoome sur les éléments de l'étape
+  par un mouvement animé (`QVariantAnimation` sur le rectangle affiché,
+  `fitInView` à chaque image, 0,6 s). Une marge garde un peu de contexte
+  autour, et le zoom ne dépasse pas la taille réelle : un nœud seul n'occupe
+  pas tout l'écran.
+- Une **carte** à gauche de l'écran montre en grand chaque opération de
+  l'étape : type (et, pour un groupe, son nombre d'opérations), titre en
+  entier (sur plusieurs lignes si besoin, alors qu'il est tronqué sur le
+  nœud) et image de couverture (`app.cover_image`), à la place qui reste.
+  La caméra cadre l'étape dans le reste de l'écran, à droite de la carte.
+- L'étape en cours est entourée en bleu ; les éléments déjà présentés sont
+  grisés (teinte grise et transparence), ceux à venir atténués (très
+  transparents). Le cadre d'un groupe dont le contenu est en cours reste
+  normal ; un groupe replié représente son contenu, comme dans la minimap.
+  Les flèches suivent leurs extrémités (atténuées si l'une est à venir).
+- Lecture seule : la vue n'est pas interactive (aucun événement n'atteint la
+  scène) et la fenêtre est modale. L'apparence des éléments (opacité,
+  effet) et la sélection sont changées pendant le parcours et restaurées à
+  sa fermeture.
+- Même navigation que le diaporama (module `ui.step_navigation`), sans aide
+  à l'écran ; numéro « n / N » en bas à droite.
+
 ### Export PowerPoint
 
 - Menu **Présentation › Exporter en PowerPoint…** : la même boîte demande la

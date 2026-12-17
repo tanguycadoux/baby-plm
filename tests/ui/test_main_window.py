@@ -33,6 +33,7 @@ class FakePrompts:
     slideshow_options: SlideshowOptions | None = None
     slideshow_questions: list[SlideshowOptions] = field(default_factory=list)
     export_options: SlideshowOptions | None = None
+    camera_tour_options: SlideshowOptions | None = None
     pptx_path: Path | None = None
     pptx_suggestions: list[Path] = field(default_factory=list)
 
@@ -58,6 +59,12 @@ class FakePrompts:
     ) -> SlideshowOptions | None:
         self.slideshow_questions.append(current)
         return self.slideshow_options
+
+    def ask_camera_tour_options(
+        self, current: SlideshowOptions
+    ) -> SlideshowOptions | None:
+        self.slideshow_questions.append(current)
+        return self.camera_tour_options
 
     def ask_export_options(self, current: SlideshowOptions) -> SlideshowOptions | None:
         self.slideshow_questions.append(current)

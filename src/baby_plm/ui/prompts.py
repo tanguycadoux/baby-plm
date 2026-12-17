@@ -35,6 +35,10 @@ class Prompts(Protocol):
         self, current: SlideshowOptions
     ) -> SlideshowOptions | None: ...
 
+    def ask_camera_tour_options(
+        self, current: SlideshowOptions
+    ) -> SlideshowOptions | None: ...
+
     def ask_export_options(
         self, current: SlideshowOptions
     ) -> SlideshowOptions | None: ...
@@ -86,6 +90,11 @@ class QtPrompts:
         self, current: SlideshowOptions
     ) -> SlideshowOptions | None:
         return self._ask_options(current, strings.SLIDESHOW_OPTIONS_TITLE)
+
+    def ask_camera_tour_options(
+        self, current: SlideshowOptions
+    ) -> SlideshowOptions | None:
+        return self._ask_options(current, strings.CAMERA_TOUR_OPTIONS_TITLE)
 
     def ask_export_options(self, current: SlideshowOptions) -> SlideshowOptions | None:
         return self._ask_options(current, strings.PPTX_OPTIONS_TITLE)

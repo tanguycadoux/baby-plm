@@ -43,6 +43,11 @@ from baby_plm.domain import (
 )
 from baby_plm.ui import strings
 from baby_plm.ui.node_editor.scene import ItemOutline, representatives
+from baby_plm.ui.step_navigation import (
+    navigate_by_button,
+    navigate_by_key,
+    navigate_by_wheel,
+)
 
 MINIMAP_SIZE = QSize(320, 180)
 MINIMAP_MARGIN = 12.0
@@ -50,10 +55,6 @@ BACKGROUND = "#eceef1"
 TEXT = "#1f2933"
 MUTED = "#6b7785"
 ACCENT = "#2f6fde"
-
-Key = Qt.Key
-NEXT_KEYS = frozenset({Key.Key_Right, Key.Key_Down, Key.Key_Space, Key.Key_PageDown})
-PREVIOUS_KEYS = frozenset({Key.Key_Left, Key.Key_Up, Key.Key_Backspace, Key.Key_PageUp})
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,9 +107,7 @@ class SlideshowOptionsDialog(QDialog):
 class SlideshowWindow(QWidget):
     """Separate window showing one presentation step at a time.
 
-    Keyboard: arrows, Space, Page Up / Down to move, Home / End for the
-    first and last steps, Escape to leave. Mouse: left click or wheel down
-    for the next step, right click or wheel up for the previous one.
+    Navigation with the keyboard and the mouse: see ``step_navigation``.
     """
 
     def __init__(
@@ -196,36 +195,17 @@ class SlideshowWindow(QWidget):
 
     @override
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        key = Key(event.key())
-        if key in NEXT_KEYS:
-            self.next_step()
-        elif key in PREVIOUS_KEYS:
-            self.previous_step()
-        elif key == Key.Key_Home:
-            self.first_step()
-        elif key == Key.Key_End:
-            self.last_step()
-        elif key == Key.Key_Escape:
-            self.close()
-        else:
+        if not navigate_by_key(self, event.key()):
             super().keyPressEvent(event)
 
     @override
     def mousePressEvent(self, event: QMouseEvent) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.next_step()
-        elif event.button() == Qt.MouseButton.RightButton:
-            self.previous_step()
-        else:
+        if not navigate_by_button(self, event.button()):
             super().mousePressEvent(event)
 
     @override
     def wheelEvent(self, event: QWheelEvent) -> None:
-        delta = event.angleDelta().y()
-        if delta < 0:
-            self.next_step()
-        elif delta > 0:
-            self.previous_step()
+        navigate_by_wheel(self, event.angleDelta().y())
 
     # Display
 

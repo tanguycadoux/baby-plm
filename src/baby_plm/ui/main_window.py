@@ -18,6 +18,7 @@ from baby_plm.domain import (
 from baby_plm.export import GraphPictures, export_presentation
 from baby_plm.persistence import ProjectFileError
 from baby_plm.ui import strings
+from baby_plm.ui.camera_tour import CameraTourWindow
 from baby_plm.ui.node_editor import NodeScene, NodeView
 from baby_plm.ui.node_editor.scene import (
     COPY_SHORTCUT,
@@ -62,6 +63,7 @@ class MainWindow(QMainWindow):
         self._unsubscribe: Callable[[], None] = lambda: None
         self._slideshow_options = SlideshowOptions()
         self.slideshow: SlideshowWindow | None = None
+        self.camera_tour: CameraTourWindow | None = None
         self.node_scene = NodeScene(self)
         self.node_view = NodeView(self.node_scene, self)
         self.setCentralWidget(self.node_view)
@@ -178,6 +180,26 @@ class MainWindow(QMainWindow):
         self.slideshow = slideshow
         slideshow.showFullScreen()
 
+    def start_camera_tour(self) -> None:
+        """Ask for the order, then present the project on the node view."""
+        options = self._prompts.ask_camera_tour_options(self._slideshow_options)
+        if options is None:
+            return
+        self._slideshow_options = options
+        steps = self._presentation_steps(options, strings.CAMERA_TOUR_ERROR_TITLE)
+        if steps is None:
+            return
+        tour = CameraTourWindow(
+            self.node_scene,
+            self._document.project,
+            steps,
+            self,
+            images=self._document.images,
+        )
+        tour.destroyed.connect(self._forget_camera_tour)
+        self.camera_tour = tour
+        tour.showFullScreen()
+
     def export_powerpoint(self) -> None:
         """Ask for the order and a file, then write the presentation to it."""
         options = self._prompts.ask_export_options(self._slideshow_options)
@@ -238,6 +260,9 @@ class MainWindow(QMainWindow):
     def _forget_slideshow(self) -> None:
         self.slideshow = None
 
+    def _forget_camera_tour(self) -> None:
+        self.camera_tour = None
+
     # Qt events
 
     @override
@@ -280,6 +305,10 @@ class MainWindow(QMainWindow):
             strings.ACTION_SLIDESHOW, QKeySequence(Qt.Key.Key_F5)
         )
         self.slideshow_action.triggered.connect(self.start_slideshow)
+        self.camera_tour_action = self._action(
+            strings.ACTION_CAMERA_TOUR, QKeySequence("Shift+F5")
+        )
+        self.camera_tour_action.triggered.connect(self.start_camera_tour)
         self.export_pptx_action = QAction(strings.ACTION_EXPORT_PPTX, self)
         self.export_pptx_action.triggered.connect(self.export_powerpoint)
 
@@ -388,6 +417,7 @@ class MainWindow(QMainWindow):
         self.arrange_menu.aboutToShow.connect(self._fill_arrange_menu)
         presentation_menu = self._menu(strings.MENU_PRESENTATION)
         presentation_menu.addAction(self.slideshow_action)
+        presentation_menu.addAction(self.camera_tour_action)
         presentation_menu.addAction(self.export_pptx_action)
         view_menu = self._menu(strings.MENU_VIEW)
         view_menu.addActions([self.zoom_in_action, self.zoom_out_action])
